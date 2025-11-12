@@ -7,10 +7,12 @@ export class UpdateBookProgressController extends Controller {
   }
 
   async handle(req, res) {
+    const userId = req.user?.id;
     const { bookId } = req.params;
     const { page } = req.body;
 
     const updatedBook = await this.updateBookProgressService.execute({
+      userId,
       bookId,
       page,
     });

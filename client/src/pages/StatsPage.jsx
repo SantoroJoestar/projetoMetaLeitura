@@ -11,6 +11,8 @@ export function StatsPage() {
     users,
     addFriend,
     removeFriend,
+    friendRequests,
+    respondFriendRequest,
     isInitializing,
   } = useApp();
   const [friendToAdd, setFriendToAdd] = useState('');
@@ -34,11 +36,21 @@ export function StatsPage() {
   const totalPages = sessions.reduce((sum, session) => sum + session.pagesRead, 0);
   const completedGoals = goals.filter((goal) => goal.status === 'completed').length;
 
+  const pendingFriendIds = useMemo(() => {
+    const ids = new Set();
+    friendRequests?.incoming?.forEach((request) => ids.add(request.senderId));
+    friendRequests?.outgoing?.forEach((request) => ids.add(request.receiverId));
+    return ids;
+  }, [friendRequests]);
+
   const availableFriends = useMemo(() => {
     return users.filter(
-      (user) => user.id !== currentUser.id && !friends.some((friend) => friend.id === user.id),
+      (user) =>
+        user.id !== currentUser.id &&
+        !friends.some((friend) => friend.id === user.id) &&
+        !pendingFriendIds.has(user.id),
     );
-  }, [friends, currentUser.id, users]);
+  }, [friends, currentUser.id, users, pendingFriendIds]);
 
   const handleAddFriend = async (event) => {
     event.preventDefault();
@@ -108,6 +120,68 @@ export function StatsPage() {
           )}
         </article>
       </div>
+
+      <article className="card">
+        <h2>Convites de amizade</h2>
+        <div className="grid grid--two">
+          <div>
+            <h3>Recebidos</h3>
+            {friendRequests?.incoming?.length ? (
+              <ul className="list">
+                {friendRequests.incoming.map((request) => {
+                  const user = users.find((candidate) => candidate.id === request.senderId);
+                  return (
+                    <li key={request.id} className="list__item">
+                      <div>
+                        <strong>{user?.name ?? 'Leitor desconhecido'}</strong>
+                        <span>{user?.email ?? request.senderId}</span>
+                      </div>
+                      <div className="list__actions">
+                        <button
+                          type="button"
+                          onClick={() => respondFriendRequest(request.id, 'accept')}
+                        >
+                          Aceitar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => respondFriendRequest(request.id, 'decline')}
+                        >
+                          Recusar
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p>Nenhum convite pendente.</p>
+            )}
+          </div>
+
+          <div>
+            <h3>Enviados</h3>
+            {friendRequests?.outgoing?.length ? (
+              <ul className="list">
+                {friendRequests.outgoing.map((request) => {
+                  const user = users.find((candidate) => candidate.id === request.receiverId);
+                  return (
+                    <li key={request.id} className="list__item">
+                      <div>
+                        <strong>{user?.name ?? 'Leitor desconhecido'}</strong>
+                        <span>{user?.email ?? request.receiverId}</span>
+                      </div>
+                      <small>Aguardando resposta</small>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p>Você não enviou convites recentemente.</p>
+            )}
+          </div>
+        </div>
+      </article>
 
       <article className="card">
         <h2>Ranking entre amigos</h2>

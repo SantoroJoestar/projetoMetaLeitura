@@ -64,6 +64,58 @@ export class Book extends BaseEntity {
     }
   }
 
+  updateDetails({ title, author, totalPages, genre, language, coverUrl }) {
+    const nextTitle = title?.trim();
+    const nextAuthor = author?.trim();
+    const nextTotalPages = Number(totalPages);
+
+    if (nextTitle) {
+      if (!nextTitle.length) {
+        throw new DomainError('Livro deve possuir um título.');
+      }
+      this.title = nextTitle;
+    }
+
+    if (nextAuthor) {
+      if (!nextAuthor.length) {
+        throw new DomainError('Livro deve possuir um autor.');
+      }
+      this.author = nextAuthor;
+    }
+
+    if (Number.isFinite(nextTotalPages)) {
+      if (nextTotalPages <= 0) {
+        throw new DomainError('Livro deve possuir total de páginas maior que zero.');
+      }
+      if (nextTotalPages < this.currentPage) {
+        throw new DomainError('Total de páginas não pode ser menor que o progresso atual.');
+      }
+      this.totalPages = nextTotalPages;
+    }
+
+    if (genre !== undefined) {
+      this.genre = genre?.trim() ?? '';
+    }
+
+    if (language !== undefined) {
+      this.language = language?.trim() ?? this.language;
+    }
+
+    if (coverUrl !== undefined) {
+      this.coverUrl = coverUrl || null;
+    }
+
+    if (this.currentPage === this.totalPages) {
+      this.status = BookStatus.COMPLETED;
+    } else if (this.currentPage > 0) {
+      this.status = BookStatus.READING;
+    } else {
+      this.status = BookStatus.PLANNED;
+    }
+
+    this.touch();
+  }
+
   updateProgress(page) {
     if (page < 0 || page > this.totalPages) {
       throw new DomainError('Página informada é inválida.');

@@ -10,11 +10,18 @@ const goalProgressStrategies = {
 };
 
 export class CreateReadingSessionService {
-  constructor(readingSessionsRepository, booksRepository, usersRepository, goalsRepository) {
+  constructor(
+    readingSessionsRepository,
+    booksRepository,
+    usersRepository,
+    goalsRepository,
+    evaluateBadgesService,
+  ) {
     this.readingSessionsRepository = readingSessionsRepository;
     this.booksRepository = booksRepository;
     this.usersRepository = usersRepository;
     this.goalsRepository = goalsRepository;
+    this.evaluateBadgesService = evaluateBadgesService;
   }
 
   async execute({
@@ -64,6 +71,10 @@ export class CreateReadingSessionService {
       pagesRead,
       bookCompleted: previousStatus !== BookStatus.COMPLETED && book.status === BookStatus.COMPLETED,
     });
+
+    if (this.evaluateBadgesService) {
+      await this.evaluateBadgesService.execute(userId);
+    }
 
     return createdSession;
   }

@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../contexts/AppContext.jsx';
+import { api } from '../services/api.js';
 
 const initialFormState = {
   title: '',
@@ -11,8 +12,32 @@ const initialFormState = {
 };
 
 export function LibraryPage() {
-  const { currentUser, books, createBook, updateBookProgress, isInitializing } = useApp();
+  const {
+    currentUser,
+    books,
+    createBook,
+    updateBook,
+    deleteBook,
+    updateBookProgress,
+    isInitializing,
+    setFeedback,
+  } = useApp();
+  const [activeTab, setActiveTab] = useState('form');
   const [form, setForm] = useState(initialFormState);
+  const [editingBookId, setEditingBookId] = useState(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState([]);
+  const [searching, setSearching] = useState(false);
+
+  useEffect(() => {
+    if (!editingBookId) {
+      setForm(initialFormState);
+    }
+  }, [editingBookId]);
+
+  const sortedBooks = useMemo(() => {
+    return [...books].sort((a, b) => a.title.localeCompare(b.title, 'pt-BR'));
+  }, [books]);
 
   if (isInitializing) {
     return null;
@@ -34,40 +59,173 @@ export function LibraryPage() {
     setForm((state) => ({ ...state, [name]: value }));
   };
 
+  const resetForm = () => {
+    setForm(initialFormState);
+    setEditingBookId(null);
+    setSearchResults([]);
+    setSearchQuery('');
+  };
+
   const handleSubmit = async (event) => {
     event.preventDefault();
-    await createBook({
+    const payload = {
       title: form.title,
       author: form.author,
       totalPages: Number(form.totalPages),
       genre: form.genre || 'geral',
       language: form.language || 'pt-BR',
       coverUrl: form.coverUrl || null,
-    });
-    setForm(initialFormState);
-  };
+    };
 
-  const handleUpdateProgress = async (bookId) => {
-    const value = window.prompt('Informe a nova página atual:');
-    const page = Number(value);
-
-    if (Number.isNaN(page)) {
+    if (Number.isNaN(payload.totalPages) || payload.totalPages <= 0) {
+      setFeedback('Informe um número de páginas válido.');
       return;
     }
 
-    await updateBookProgress(bookId, page);
+    if (editingBookId) {
+      await updateBook(editingBookId, payload);
+    } else {
+      await createBook(payload);
+    }
+
+    resetForm();
+    setActiveTab('list');
+  };
+
+  const handleEdit = (book) => {
+    setEditingBookId(book.id);
+    setForm({
+      title: book.title,
+      author: book.author,
+      totalPages: String(book.totalPages),
+      genre: book.genre ?? '',
+      language: book.language ?? 'pt-BR',
+      coverUrl: book.coverUrl ?? '',
+    });
+    setActiveTab('form');
+  };
+
+  const handleDelete = async (bookId) => {
+    const confirmation = window.confirm('Tem certeza que deseja excluir este livro?');
+    if (!confirmation) return;
+
+    await deleteBook(bookId);
+    if (editingBookId === bookId) {
+      resetForm();
+    }
+  };
+
+  const handleUpdateProgress = async (book) => {
+    const value = window.prompt(
+      `Informe a nova página atual para "${book.title}" (total ${book.totalPages})`,
+      String(book.currentPage ?? 0),
+    );
+    if (value === null) return;
+    const page = Number(value);
+
+    if (!Number.isFinite(page) || page < 0 || page > book.totalPages) {
+      setFeedback('Página informada é inválida.');
+      return;
+    }
+
+    await updateBookProgress(book.id, page);
+  };
+
+  const handleSearch = async (event) => {
+    event.preventDefault();
+    const query = searchQuery.trim();
+    if (!query) return;
+
+    try {
+      setSearching(true);
+      const results = await api.searchBooks(query);
+      setSearchResults(results);
+    } catch (error) {
+      setFeedback(error.message ?? 'Não foi possível buscar livros no momento.');
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const handleSelectSuggestion = (suggestion) => {
+    setForm({
+      title: suggestion.title ?? '',
+      author: suggestion.author ?? '',
+      totalPages: suggestion.pageCount ? String(suggestion.pageCount) : '',
+      genre: suggestion.genre ?? '',
+      language: suggestion.language ?? 'pt-BR',
+      coverUrl: suggestion.coverUrl ?? '',
+    });
+    setSearchResults([]);
+    if (!editingBookId) {
+      setActiveTab('form');
+    }
   };
 
   return (
     <section className="page">
       <header className="page__header">
         <h1>Biblioteca</h1>
-        <p>Cadastre livros e acompanhe o progresso de leitura.</p>
+        <p>Gerencie seus livros, edite detalhes e acompanhe o progresso de leitura.</p>
       </header>
 
-      <div className="grid">
+      <div className="tabs">
+        <button
+          type="button"
+          className={activeTab === 'form' ? 'tab tab--active' : 'tab'}
+          onClick={() => setActiveTab('form')}
+        >
+          {editingBookId ? 'Editar livro' : 'Adicionar livro'}
+        </button>
+        <button
+          type="button"
+          className={activeTab === 'list' ? 'tab tab--active' : 'tab'}
+          onClick={() => setActiveTab('list')}
+        >
+          Minha lista ({books.length})
+        </button>
+      </div>
+
+      {activeTab === 'form' && (
         <article className="card">
-          <h2>Adicionar livro</h2>
+          <h2>{editingBookId ? 'Editar livro' : 'Adicionar novo livro'}</h2>
+
+          <form className="form-inline" onSubmit={handleSearch}>
+            <input
+              type="search"
+              placeholder="Buscar por título ou autor (Google Books)"
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+            />
+            <button type="submit" disabled={!searchQuery.trim() || searching}>
+              {searching ? 'Buscando...' : 'Buscar'}
+            </button>
+          </form>
+
+          {searchResults.length > 0 && (
+            <div className="search-results">
+              <strong>Sugestões encontradas</strong>
+              <ul className="list">
+                {searchResults.map((result) => (
+                  <li key={result.id} className="list__item">
+                    <div>
+                      <strong>{result.title}</strong>
+                      <span>{result.author}</span>
+                      {result.pageCount ? (
+                        <small>{result.pageCount} páginas • {result.language?.toUpperCase()}</small>
+                      ) : (
+                        <small>Idioma: {result.language?.toUpperCase() ?? 'N/A'}</small>
+                      )}
+                    </div>
+                    <button type="button" onClick={() => handleSelectSuggestion(result)}>
+                      usar dados
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           <form className="form" onSubmit={handleSubmit}>
             <label>
               Título
@@ -138,39 +296,56 @@ export function LibraryPage() {
               </label>
             </div>
 
-            <button type="submit">Salvar livro</button>
+            <div className="form__actions">
+              <button type="submit">{editingBookId ? 'Salvar alterações' : 'Cadastrar livro'}</button>
+              {editingBookId && (
+                <button type="button" className="button--ghost" onClick={resetForm}>
+                  Cancelar edição
+                </button>
+              )}
+            </div>
           </form>
         </article>
+      )}
 
+      {activeTab === 'list' && (
         <article className="card">
-          <h2>Livros cadastrados</h2>
-          {books.length === 0 ? (
-            <p>Nenhum livro cadastrado ainda.</p>
+          <h2>Meus livros</h2>
+          {sortedBooks.length === 0 ? (
+            <p>Nenhum livro cadastrado ainda. Comece adicionando seus títulos favoritos!</p>
           ) : (
             <ul className="list">
-              {books.map((book) => {
+              {sortedBooks.map((book) => {
                 const progress = Math.round((book.currentPage / book.totalPages) * 100) || 0;
                 return (
-                  <li key={book.id} className="list__item">
+                  <li key={book.id} className="list__item list__item--stacked">
                     <div>
                       <strong>{book.title}</strong>
                       <span>{book.author}</span>
                       <small>
-                        {book.currentPage} / {book.totalPages} páginas — {progress}%
+                        {book.currentPage} / {book.totalPages} páginas — {progress}% •{' '}
+                        {book.genre || 'sem gênero'} • {book.language?.toUpperCase() ?? 'PT-BR'}
                       </small>
                     </div>
-                    <button type="button" onClick={() => handleUpdateProgress(book.id)}>
-                      Atualizar progresso
-                    </button>
+                    <div className="list__actions">
+                      <button type="button" onClick={() => handleUpdateProgress(book)}>
+                        Atualizar progresso
+                      </button>
+                      <button type="button" onClick={() => handleEdit(book)}>
+                        Editar
+                      </button>
+                      <button type="button" onClick={() => handleDelete(book.id)}>
+                        Excluir
+                      </button>
+                    </div>
                   </li>
                 );
               })}
             </ul>
           )}
         </article>
-      </div>
+      )}
     </section>
   );
 }
-
 

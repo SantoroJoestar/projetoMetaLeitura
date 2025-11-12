@@ -2,9 +2,10 @@ import { AppError } from '../../../core/errors/AppError.js';
 import { Book } from '../domain/Book.js';
 
 export class CreateBookService {
-  constructor(booksRepository, usersRepository) {
+  constructor(booksRepository, usersRepository, evaluateBadgesService) {
     this.booksRepository = booksRepository;
     this.usersRepository = usersRepository;
+    this.evaluateBadgesService = evaluateBadgesService;
   }
 
   async execute({ userId, title, author, totalPages, genre, language, coverUrl }) {
@@ -24,7 +25,13 @@ export class CreateBookService {
       coverUrl,
     });
 
-    return this.booksRepository.create(book);
+    const created = await this.booksRepository.create(book);
+
+    if (this.evaluateBadgesService) {
+      await this.evaluateBadgesService.execute(userId);
+    }
+
+    return created;
   }
 }
 

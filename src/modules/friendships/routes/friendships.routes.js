@@ -1,18 +1,21 @@
 import { Router } from 'express';
 import { asyncHandler } from '../../../core/utils/asyncHandler.js';
-import { makeAddFriendController } from '../factories/makeAddFriendController.js';
 import { makeListFriendsController } from '../factories/makeListFriendsController.js';
 import { makeRemoveFriendController } from '../factories/makeRemoveFriendController.js';
 import { makeGetFriendsRankingController } from '../factories/makeGetFriendsRankingController.js';
+import { makeSendFriendRequestController } from '../factories/makeSendFriendRequestController.js';
+import { makeListFriendRequestsController } from '../factories/makeListFriendRequestsController.js';
+import { makeRespondFriendRequestController } from '../factories/makeRespondFriendRequestController.js';
 
 const friendshipsRouter = Router();
 
-const addFriendController = makeAddFriendController();
 const listFriendsController = makeListFriendsController();
 const removeFriendController = makeRemoveFriendController();
 const getFriendsRankingController = makeGetFriendsRankingController();
+const sendFriendRequestController = makeSendFriendRequestController();
+const listFriendRequestsController = makeListFriendRequestsController();
+const respondFriendRequestController = makeRespondFriendRequestController();
 
-friendshipsRouter.post('/', asyncHandler((req, res) => addFriendController.handle(req, res)));
 friendshipsRouter.get('/', asyncHandler((req, res) => listFriendsController.handle(req, res)));
 friendshipsRouter.delete(
   '/:friendId',
@@ -21,6 +24,18 @@ friendshipsRouter.delete(
 friendshipsRouter.get(
   '/ranking',
   asyncHandler((req, res) => getFriendsRankingController.handle(req, res)),
+);
+friendshipsRouter.post(
+  '/requests',
+  asyncHandler((req, res) => sendFriendRequestController.handle(req, res)),
+);
+friendshipsRouter.get(
+  '/requests',
+  asyncHandler((req, res) => listFriendRequestsController.handle(req, res)),
+);
+friendshipsRouter.patch(
+  '/requests/:requestId',
+  asyncHandler((req, res) => respondFriendRequestController.handle(req, res)),
 );
 
 export { friendshipsRouter };

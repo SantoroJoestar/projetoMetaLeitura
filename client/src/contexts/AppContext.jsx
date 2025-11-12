@@ -33,6 +33,7 @@ export function AppProvider({ children }) {
   const [unlockedBadges, setUnlockedBadges] = useState([]);
   const [friends, setFriends] = useState([]);
   const [ranking, setRanking] = useState([]);
+  const [friendRequests, setFriendRequests] = useState({ incoming: [], outgoing: [] });
   const [users, setUsers] = useState([]);
   const [recommendations, setRecommendations] = useState([]);
 
@@ -73,6 +74,7 @@ export function AppProvider({ children }) {
     setUnlockedBadges([]);
     setFriends([]);
     setRanking([]);
+    setFriendRequests({ incoming: [], outgoing: [] });
     setUsers([]);
     setRecommendations([]);
     setMoodFilter('');
@@ -137,6 +139,7 @@ export function AppProvider({ children }) {
           friendsData,
           rankingData,
           usersData,
+          friendRequestsData,
         ] = await Promise.all([
           withProfile ? api.getProfile() : Promise.resolve(null),
           api.listBadges(),
@@ -147,6 +150,7 @@ export function AppProvider({ children }) {
           api.listFriends(),
           api.getFriendsRanking(),
           api.listUsers(),
+          api.listFriendRequests(),
         ]);
 
         if (profile) {
@@ -161,6 +165,7 @@ export function AppProvider({ children }) {
         setFriends(friendsData);
         setRanking(rankingData);
         setUsers(usersData);
+        setFriendRequests(friendRequestsData ?? { incoming: [], outgoing: [] });
 
         if (withRecommendations) {
           const response = await api.getRecommendations(moodFilter);
@@ -269,6 +274,38 @@ export function AppProvider({ children }) {
     [loadDomainData, token, handleError],
   );
 
+  const updateBook = useCallback(
+    async (bookId, payload) => {
+      try {
+        setLoading(true);
+        await api.updateBook(bookId, payload);
+        await loadDomainData({ withProfile: false, withRecommendations: false }, token);
+        setFeedback('Livro atualizado com sucesso!');
+      } catch (error) {
+        handleError(error);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [loadDomainData, token, handleError],
+  );
+
+  const deleteBook = useCallback(
+    async (bookId) => {
+      try {
+        setLoading(true);
+        await api.deleteBook(bookId);
+        await loadDomainData({ withProfile: false, withRecommendations: false }, token);
+        setFeedback('Livro removido.');
+      } catch (error) {
+        handleError(error);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [loadDomainData, token, handleError],
+  );
+
   const createGoal = useCallback(
     async (payload) => {
       try {
@@ -337,9 +374,32 @@ export function AppProvider({ children }) {
     async (friendId) => {
       try {
         setLoading(true);
-        await api.addFriend(friendId);
+        const response = await api.sendFriendRequest(friendId);
+
+        if (response?.status === 'already_requested' && response.requestId) {
+          await api.respondFriendRequest(response.requestId, 'accept');
+          setFeedback('Convite cruzado aceito automaticamente. Agora vocês são amigos!');
+        } else {
+          setFeedback('Convite de amizade enviado!');
+        }
+
         await loadDomainData({ withProfile: false, withRecommendations: false }, token);
-        setFeedback('Amigo adicionado com sucesso!');
+      } catch (error) {
+        handleError(error);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [loadDomainData, token, handleError],
+  );
+
+  const respondFriendRequest = useCallback(
+    async (requestId, action) => {
+      try {
+        setLoading(true);
+        await api.respondFriendRequest(requestId, action);
+        await loadDomainData({ withProfile: false, withRecommendations: false }, token);
+        setFeedback(action === 'accept' ? 'Convite aceito! Amizade criada.' : 'Convite recusado.');
       } catch (error) {
         handleError(error);
       } finally {
@@ -378,6 +438,7 @@ export function AppProvider({ children }) {
       userBadges: unlockedBadges,
       friends,
       ranking,
+      friendRequests,
       users,
       recommendations,
       moodFilter,
@@ -388,6 +449,8 @@ export function AppProvider({ children }) {
       signIn,
       signOut,
       createBook,
+      updateBook,
+      deleteBook,
       createGoal,
       registerSession,
       updateBookProgress,
@@ -395,6 +458,7 @@ export function AppProvider({ children }) {
       changeMood,
       addFriend,
       removeFriend,
+      respondFriendRequest,
       refreshUserData: () => loadDomainData({ withProfile: true }, token),
     }),
     [
@@ -409,6 +473,7 @@ export function AppProvider({ children }) {
       unlockedBadges,
       friends,
       ranking,
+      friendRequests,
       users,
       recommendations,
       moodFilter,
@@ -418,6 +483,8 @@ export function AppProvider({ children }) {
       signIn,
       signOut,
       createBook,
+      updateBook,
+      deleteBook,
       createGoal,
       registerSession,
       updateBookProgress,
@@ -425,6 +492,7 @@ export function AppProvider({ children }) {
       changeMood,
       addFriend,
       removeFriend,
+      respondFriendRequest,
       loadDomainData,
     ],
   );

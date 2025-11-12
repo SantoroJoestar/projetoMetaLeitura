@@ -66,6 +66,20 @@ export const api = {
       body: JSON.stringify(data),
     }),
   listBooks: () => request('/books'),
+  updateBook: (bookId, data) =>
+    request(`/books/${bookId}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+  deleteBook: (bookId) =>
+    request(`/books/${bookId}`, {
+      method: 'DELETE',
+    }),
+  searchBooks: async (query) => {
+    const params = new URLSearchParams({ q: query });
+    const response = await request(`/books/search?${params.toString()}`);
+    return response?.results ?? [];
+  },
   updateBookProgress: (bookId, page) =>
     request(`/books/${bookId}/progress`, {
       method: 'PATCH',
@@ -94,17 +108,23 @@ export const api = {
     const query = mood ? `?mood=${encodeURIComponent(mood)}` : '';
     return request(`/recommendations${query}`);
   },
-  addFriend: (friendId) =>
-    request('/friends', {
-      method: 'POST',
-      body: JSON.stringify({ friendId }),
-    }),
   listFriends: () => request('/friends'),
   removeFriend: (friendId) =>
     request(`/friends/${friendId}`, {
       method: 'DELETE',
     }),
   getFriendsRanking: () => request('/friends/ranking'),
+  sendFriendRequest: (friendId) =>
+    request('/friends/requests', {
+      method: 'POST',
+      body: JSON.stringify({ friendId }),
+    }),
+  listFriendRequests: () => request('/friends/requests'),
+  respondFriendRequest: (requestId, action) =>
+    request(`/friends/requests/${requestId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ action }),
+    }),
 };
 
 
