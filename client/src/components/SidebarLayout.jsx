@@ -1,5 +1,6 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import { useApp } from '../contexts/AppContext.jsx';
+import { NotificationsBell } from './NotificationsBell.jsx';
 
 const menuItems = [
   { to: '/perfil', label: 'Perfil' },
@@ -8,6 +9,9 @@ const menuItems = [
   { to: '/sessoes', label: 'Sessões' },
   { to: '/estatisticas', label: 'Estatísticas' },
   { to: '/conquistas', label: 'Conquistas' },
+  { to: '/conquistas/todas', label: 'Todas as conquistas' },
+  { to: '/resenhas', label: 'Resenhas' },
+  { to: '/chat', label: 'Chat' },
   { to: '/humor', label: 'Como está se sentindo?' },
 ];
 
@@ -51,6 +55,10 @@ export function SidebarLayout() {
       </aside>
 
       <main className="main">
+        <div className="main__topbar">
+          <NotificationsBell />
+        </div>
+
         {feedback && (
           <div className="feedback" role="status">
             <span>{feedback}</span>

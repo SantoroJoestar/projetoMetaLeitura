@@ -125,6 +125,57 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ action }),
     }),
+  listNotifications: () => request('/notifications'),
+  markNotificationRead: (notificationId, read = true) =>
+    request(`/notifications/${notificationId}/read`, {
+      method: 'PATCH',
+      body: JSON.stringify({ read }),
+    }),
+  markAllNotificationsRead: () =>
+    request('/notifications/read-all', {
+      method: 'POST',
+    }),
+  createPost: (data) =>
+    request('/posts', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  listPosts: (scope) => {
+    const params = new URLSearchParams();
+    if (scope) {
+      params.append('scope', scope);
+    }
+    const query = params.toString();
+    return request(query ? `/posts?${query}` : '/posts');
+  },
+  listSharedSessionInvites: () => request('/reading-sessions/shared/invitations'),
+  createSharedSessionInvite: (data) =>
+    request('/reading-sessions/shared/invitations', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  respondSharedSessionInvite: (inviteId, action) =>
+    request(`/reading-sessions/shared/invitations/${inviteId}/respond`, {
+      method: 'PATCH',
+      body: JSON.stringify({ action }),
+    }),
+  completeSharedSession: (inviteId, data) =>
+    request(`/reading-sessions/shared/invitations/${inviteId}/complete`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  listChatGeneral: () => request('/chat/general'),
+  sendChatGeneral: (content) =>
+    request('/chat/general', {
+      method: 'POST',
+      body: JSON.stringify({ content }),
+    }),
+  listChatPrivate: (friendId) => request(`/chat/private/${friendId}`),
+  sendChatPrivate: (friendId, content) =>
+    request(`/chat/private/${friendId}`, {
+      method: 'POST',
+      body: JSON.stringify({ content }),
+    }),
 };
 
 

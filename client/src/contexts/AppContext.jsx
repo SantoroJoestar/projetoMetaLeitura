@@ -34,6 +34,8 @@ export function AppProvider({ children }) {
   const [friends, setFriends] = useState([]);
   const [ranking, setRanking] = useState([]);
   const [friendRequests, setFriendRequests] = useState({ incoming: [], outgoing: [] });
+  const [notifications, setNotifications] = useState([]);
+  const [sharedSessionInvites, setSharedSessionInvites] = useState([]);
   const [users, setUsers] = useState([]);
   const [recommendations, setRecommendations] = useState([]);
 
@@ -75,6 +77,8 @@ export function AppProvider({ children }) {
     setFriends([]);
     setRanking([]);
     setFriendRequests({ incoming: [], outgoing: [] });
+    setNotifications([]);
+    setSharedSessionInvites([]);
     setUsers([]);
     setRecommendations([]);
     setMoodFilter('');
@@ -140,6 +144,8 @@ export function AppProvider({ children }) {
           rankingData,
           usersData,
           friendRequestsData,
+          notificationsData,
+          sharedSessionInvitesData,
         ] = await Promise.all([
           withProfile ? api.getProfile() : Promise.resolve(null),
           api.listBadges(),
@@ -151,6 +157,8 @@ export function AppProvider({ children }) {
           api.getFriendsRanking(),
           api.listUsers(),
           api.listFriendRequests(),
+          api.listNotifications(),
+          api.listSharedSessionInvites(),
         ]);
 
         if (profile) {
@@ -166,6 +174,8 @@ export function AppProvider({ children }) {
         setRanking(rankingData);
         setUsers(usersData);
         setFriendRequests(friendRequestsData ?? { incoming: [], outgoing: [] });
+        setNotifications(notificationsData ?? []);
+        setSharedSessionInvites(sharedSessionInvitesData ?? []);
 
         if (withRecommendations) {
           const response = await api.getRecommendations(moodFilter);
@@ -181,6 +191,11 @@ export function AppProvider({ children }) {
       }
     },
     [token, moodFilter, handleError, setUserState],
+  );
+
+  const unreadNotifications = useMemo(
+    () => notifications.filter((notification) => !notification.readAt).length,
+    [notifications],
   );
 
   useEffect(() => {
@@ -425,6 +440,111 @@ export function AppProvider({ children }) {
     [loadDomainData, token, handleError],
   );
 
+  const refreshNotifications = useCallback(async () => {
+    try {
+      const notificationsData = await api.listNotifications();
+      setNotifications(notificationsData ?? []);
+    } catch (error) {
+      handleError(error);
+    }
+  }, [handleError]);
+
+  const markNotificationRead = useCallback(
+    async (notificationId, read = true) => {
+      try {
+        await api.markNotificationRead(notificationId, read);
+        setNotifications((prev) =>
+          prev.map((notification) =>
+            notification.id === notificationId
+              ? { ...notification, readAt: read ? new Date().toISOString() : null }
+              : notification,
+          ),
+        );
+      } catch (error) {
+        handleError(error);
+      }
+    },
+    [handleError],
+  );
+
+  const markAllNotificationsRead = useCallback(async () => {
+    try {
+      await api.markAllNotificationsRead();
+      setNotifications((prev) =>
+        prev.map((notification) => ({
+          ...notification,
+          readAt: notification.readAt ?? new Date().toISOString(),
+        })),
+      );
+    } catch (error) {
+      handleError(error);
+    }
+  }, [handleError]);
+
+  const refreshSharedSessionInvites = useCallback(async () => {
+    try {
+      const invites = await api.listSharedSessionInvites();
+      setSharedSessionInvites(invites ?? []);
+    } catch (error) {
+      handleError(error);
+    }
+  }, [handleError]);
+
+  const createSharedSessionInvite = useCallback(
+    async ({ participantId, bookId, durationMinutes, scheduledAt }) => {
+      try {
+        setLoading(true);
+        await api.createSharedSessionInvite({
+          participantId,
+          bookId,
+          durationMinutes,
+          scheduledAt,
+        });
+        await refreshSharedSessionInvites();
+        setFeedback('Convite enviado!');
+      } catch (error) {
+        handleError(error);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [refreshSharedSessionInvites, handleError],
+  );
+
+  const respondSharedSessionInvite = useCallback(
+    async (inviteId, action) => {
+      try {
+        setLoading(true);
+        await api.respondSharedSessionInvite(inviteId, action);
+        await Promise.all([refreshSharedSessionInvites(), refreshNotifications()]);
+      } catch (error) {
+        handleError(error);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [refreshSharedSessionInvites, refreshNotifications, handleError],
+  );
+
+  const completeSharedSession = useCallback(
+    async (inviteId, payload) => {
+      try {
+        setLoading(true);
+        await api.completeSharedSession(inviteId, payload);
+        await Promise.all([
+          refreshSharedSessionInvites(),
+          loadDomainData({ withProfile: false }, token),
+        ]);
+        setFeedback('Sessão compartilhada registrada para ambos!');
+      } catch (error) {
+        handleError(error);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [refreshSharedSessionInvites, loadDomainData, token, handleError],
+  );
+
   const value = useMemo(
     () => ({
       isAuthenticated,
@@ -439,6 +559,9 @@ export function AppProvider({ children }) {
       friends,
       ranking,
       friendRequests,
+      notifications,
+      unreadNotifications,
+      sharedSessionInvites,
       users,
       recommendations,
       moodFilter,
@@ -458,7 +581,14 @@ export function AppProvider({ children }) {
       changeMood,
       addFriend,
       removeFriend,
+      refreshNotifications,
+      markNotificationRead,
+      markAllNotificationsRead,
       respondFriendRequest,
+      createSharedSessionInvite,
+      respondSharedSessionInvite,
+      completeSharedSession,
+      refreshSharedSessionInvites,
       refreshUserData: () => loadDomainData({ withProfile: true }, token),
     }),
     [
@@ -474,6 +604,9 @@ export function AppProvider({ children }) {
       friends,
       ranking,
       friendRequests,
+      notifications,
+      unreadNotifications,
+      sharedSessionInvites,
       users,
       recommendations,
       moodFilter,
@@ -492,7 +625,14 @@ export function AppProvider({ children }) {
       changeMood,
       addFriend,
       removeFriend,
+      refreshNotifications,
+      markNotificationRead,
+      markAllNotificationsRead,
       respondFriendRequest,
+      createSharedSessionInvite,
+      respondSharedSessionInvite,
+      completeSharedSession,
+      refreshSharedSessionInvites,
       loadDomainData,
     ],
   );

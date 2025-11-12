@@ -1,7 +1,9 @@
 import { AppError } from '../../../core/errors/AppError.js';
-import { idGenerator } from '../../../core/utils/idGenerator.js';
+import { createId } from '../../../core/utils/idGenerator.js';
 import { FriendRequest, FriendRequestStatus } from '../domain/FriendRequest.js';
 import { Friendship } from '../domain/Friendship.js';
+import { NotificationType } from '../../notifications/domain/Notification.js';
+import { makeCreateNotificationService } from '../../notifications/factories/makeCreateNotificationService.js';
 
 export class RespondFriendRequestService {
   constructor(friendRequestsRepository, friendshipsRepository, usersRepository, evaluateBadgesService) {
@@ -9,6 +11,7 @@ export class RespondFriendRequestService {
     this.friendshipsRepository = friendshipsRepository;
     this.usersRepository = usersRepository;
     this.evaluateBadgesService = evaluateBadgesService;
+    this.createNotificationService = makeCreateNotificationService();
   }
 
   async execute({ userId, requestId, action }) {
@@ -34,13 +37,13 @@ export class RespondFriendRequestService {
 
       if (!alreadyFriends) {
         const friendshipA = new Friendship({
-          id: idGenerator.uuid(),
+          id: createId(),
           userId: request.senderId,
           friendId: request.receiverId,
         });
 
         const friendshipB = new Friendship({
-          id: idGenerator.uuid(),
+          id: createId(),
           userId: request.receiverId,
           friendId: request.senderId,
         });
@@ -52,6 +55,21 @@ export class RespondFriendRequestService {
       if (this.evaluateBadgesService) {
         await this.evaluateBadgesService.execute(request.senderId);
         await this.evaluateBadgesService.execute(request.receiverId);
+      }
+
+      const sender = await this.usersRepository.findById(request.senderId);
+      const receiver = await this.usersRepository.findById(request.receiverId);
+
+      if (sender && receiver) {
+        await this.createNotificationService.execute({
+          userId: request.senderId,
+          type: NotificationType.FRIEND_REQUEST_ACCEPTED,
+          title: 'Convite aceito',
+          message: `${receiver.name} aceitou seu convite de amizade!`,
+          metadata: {
+            receiverId: request.receiverId,
+          },
+        });
       }
 
       return { status: FriendRequestStatus.ACCEPTED };

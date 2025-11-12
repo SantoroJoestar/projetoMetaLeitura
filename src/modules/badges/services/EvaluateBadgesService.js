@@ -1,4 +1,6 @@
 import { BadgeCriteriaType } from '../constants/criteriaTypes.js';
+import { NotificationType } from '../../notifications/domain/Notification.js';
+import { makeCreateNotificationService } from '../../notifications/factories/makeCreateNotificationService.js';
 
 function normalizeDate(value) {
   const date = value ? new Date(value) : null;
@@ -9,12 +11,19 @@ function normalizeDate(value) {
 }
 
 export class EvaluateBadgesService {
-  constructor({ badgesRepository, readingSessionsRepository, booksRepository, goalsRepository, friendshipsRepository }) {
+  constructor({
+    badgesRepository,
+    readingSessionsRepository,
+    booksRepository,
+    goalsRepository,
+    friendshipsRepository,
+  }) {
     this.badgesRepository = badgesRepository;
     this.readingSessionsRepository = readingSessionsRepository;
     this.booksRepository = booksRepository;
     this.goalsRepository = goalsRepository;
     this.friendshipsRepository = friendshipsRepository;
+    this.createNotificationService = makeCreateNotificationService();
   }
 
   async execute(userId) {
@@ -46,6 +55,16 @@ export class EvaluateBadgesService {
       if (this.#isCriteriaMet(criteria, metrics)) {
         await this.badgesRepository.unlockBadgeForUser(userId, badge.id);
         unlockedCodes.add(badge.code);
+
+        await this.createNotificationService.execute({
+          userId,
+          type: NotificationType.ACHIEVEMENT_UNLOCKED,
+          title: 'Conquista desbloqueada!',
+          message: `${badge.icon ?? '🏅'} ${badge.name}`,
+          metadata: {
+            badgeCode: badge.code,
+          },
+        });
       }
     }
   }

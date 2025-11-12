@@ -7,6 +7,9 @@ import { readingSessionsRouter } from '../../readingSessions/routes/readingSessi
 import { badgesRouter } from '../../badges/routes/badges.routes.js';
 import { recommendationsRouter } from '../../recommendations/routes/recommendations.routes.js';
 import { friendshipsRouter } from '../../friendships/routes/friendships.routes.js';
+import { notificationsRouter } from '../../notifications/routes/notifications.routes.js';
+import { postsRouter } from '../../posts/routes/posts.routes.js';
+import { chatRouter } from '../../chat/routes/chat.routes.js';
 import { authRouter } from '../../auth/routes/auth.routes.js';
 import { ensureAuthenticated } from '../../../core/middlewares/ensureAuthenticated.js';
 
@@ -23,6 +26,9 @@ routes.use('/reading-sessions', readingSessionsRouter);
 routes.use('/badges', badgesRouter);
 routes.use('/recommendations', recommendationsRouter);
 routes.use('/friends', friendshipsRouter);
+routes.use('/notifications', notificationsRouter);
+routes.use('/posts', postsRouter);
+routes.use('/chat', chatRouter);
 
 export { routes };
 

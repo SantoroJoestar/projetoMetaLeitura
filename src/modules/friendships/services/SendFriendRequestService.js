@@ -1,11 +1,14 @@
 import { AppError } from '../../../core/errors/AppError.js';
 import { FriendRequest, FriendRequestStatus } from '../domain/FriendRequest.js';
+import { NotificationType } from '../../notifications/domain/Notification.js';
+import { makeCreateNotificationService } from '../../notifications/factories/makeCreateNotificationService.js';
 
 export class SendFriendRequestService {
   constructor(friendRequestsRepository, friendshipsRepository, usersRepository) {
     this.friendRequestsRepository = friendRequestsRepository;
     this.friendshipsRepository = friendshipsRepository;
     this.usersRepository = usersRepository;
+    this.createNotificationService = makeCreateNotificationService();
   }
 
   async execute({ senderId, receiverId }) {
@@ -47,6 +50,17 @@ export class SendFriendRequestService {
 
     const request = new FriendRequest({ senderId, receiverId });
     const created = await this.friendRequestsRepository.create(request);
+
+    await this.createNotificationService.execute({
+      userId: receiverId,
+      type: NotificationType.FRIEND_REQUEST,
+      title: 'Novo convite de amizade',
+      message: `${sender.name} enviou um convite para conectar.`,
+      metadata: {
+        senderId,
+        requestId: created.id,
+      },
+    });
 
     return {
       status: FriendRequestStatus.PENDING,

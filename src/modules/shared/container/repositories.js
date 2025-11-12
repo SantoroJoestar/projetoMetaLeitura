@@ -5,6 +5,10 @@ import { MongoReadingSessionsRepository } from '../../readingSessions/repositori
 import { MongoBadgesRepository } from '../../badges/repositories/mongo/MongoBadgesRepository.js';
 import { MongoFriendshipsRepository } from '../../friendships/repositories/mongo/MongoFriendshipsRepository.js';
 import { MongoFriendRequestsRepository } from '../../friendships/repositories/mongo/MongoFriendRequestsRepository.js';
+import { MongoNotificationsRepository } from '../../notifications/repositories/mongo/MongoNotificationsRepository.js';
+import { MongoSharedSessionInvitesRepository } from '../../readingSessions/repositories/mongo/MongoSharedSessionInvitesRepository.js';
+import { MongoPostsRepository } from '../../posts/repositories/mongo/MongoPostsRepository.js';
+import { MongoMessagesRepository } from '../../chat/repositories/mongo/MongoMessagesRepository.js';
 
 export const repositories = Object.freeze({
   users: new MongoUsersRepository(),
@@ -14,6 +18,10 @@ export const repositories = Object.freeze({
   badges: new MongoBadgesRepository(),
   friendships: new MongoFriendshipsRepository(),
   friendRequests: new MongoFriendRequestsRepository(),
+  notifications: new MongoNotificationsRepository(),
+  sharedSessionInvites: new MongoSharedSessionInvitesRepository(),
+  posts: new MongoPostsRepository(),
+  messages: new MongoMessagesRepository(),
 });
 
 

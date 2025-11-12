@@ -21,11 +21,31 @@ function formatTime(totalSeconds) {
   return `${minutes}:${seconds}`;
 }
 
+const initialSharedInviteForm = {
+  friendId: '',
+  bookId: '',
+  durationMinutes: '30',
+  scheduledAt: '',
+};
+
 export function SessionsPage() {
-  const { currentUser, books, sessions, registerSession, isInitializing } = useApp();
+  const {
+    currentUser,
+    books,
+    sessions,
+    friends,
+    sharedSessionInvites,
+    registerSession,
+    createSharedSessionInvite,
+    respondSharedSessionInvite,
+    completeSharedSession,
+    isInitializing,
+    setFeedback,
+  } = useApp();
   const [form, setForm] = useState(initialSessionForm);
   const [timerSeconds, setTimerSeconds] = useState(0);
   const [isTimerRunning, setIsTimerRunning] = useState(false);
+  const [sharedForm, setSharedForm] = useState(initialSharedInviteForm);
 
   useEffect(() => {
     if (!isTimerRunning) {
@@ -107,6 +127,52 @@ export function SessionsPage() {
   const resetTimer = () => {
     setIsTimerRunning(false);
     setTimerSeconds(0);
+  };
+
+  const handleSharedFormChange = (event) => {
+    const { name, value } = event.target;
+    setSharedForm((state) => ({ ...state, [name]: value }));
+  };
+
+  const handleSharedInvite = async (event) => {
+    event.preventDefault();
+
+    if (!sharedForm.friendId || !sharedForm.bookId) {
+      setFeedback('Selecione um amigo e um livro.');
+      return;
+    }
+
+    await createSharedSessionInvite({
+      participantId: sharedForm.friendId,
+      bookId: sharedForm.bookId,
+      durationMinutes: Number(sharedForm.durationMinutes),
+      scheduledAt: sharedForm.scheduledAt || null,
+    });
+
+    setSharedForm(initialSharedInviteForm);
+  };
+
+  const handleRespondInvite = async (inviteId, action) => {
+    await respondSharedSessionInvite(inviteId, action);
+  };
+
+  const handleCompleteInvite = async (invite) => {
+    const pages = Number(
+      window.prompt(
+        'Quantas páginas foram lidas nesta sessão conjunta?',
+        String(Math.round(invite.durationMinutes / 2)),
+      ),
+    );
+
+    if (Number.isNaN(pages)) {
+      return;
+    }
+
+    await completeSharedSession(invite.id, {
+      pagesRead: pages,
+      mood: 'energizado',
+      notes: 'Sessão conjunta registrada automaticamente.',
+    });
   };
 
   return (
@@ -243,8 +309,139 @@ export function SessionsPage() {
           )}
         </article>
       </div>
+
+      <div className="grid">
+        <article className="card">
+          <h2>Convidar amigo para sessão conjunta</h2>
+          {friends.length === 0 ? (
+            <p>Adicione amigos para convidá-los para sessões em tempo real.</p>
+          ) : (
+            <form className="form" onSubmit={handleSharedInvite}>
+              <label>
+                Amigo
+                <select
+                  name="friendId"
+                  value={sharedForm.friendId}
+                  onChange={handleSharedFormChange}
+                  required
+                >
+                  <option value="">Selecione um amigo</option>
+                  {friends.map((friend) => (
+                    <option key={friend.id} value={friend.id}>
+                      {friend.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label>
+                Livro
+                <select
+                  name="bookId"
+                  value={sharedForm.bookId}
+                  onChange={handleSharedFormChange}
+                  required
+                >
+                  <option value="">Selecione um livro</option>
+                  {books.map((book) => (
+                    <option key={book.id} value={book.id}>
+                      {book.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <div className="form__row">
+                <label>
+                  Duração (min)
+                  <input
+                    type="number"
+                    min="10"
+                    name="durationMinutes"
+                    value={sharedForm.durationMinutes}
+                    onChange={handleSharedFormChange}
+                    required
+                  />
+                </label>
+
+                <label>
+                  Data (opcional)
+                  <input
+                    type="datetime-local"
+                    name="scheduledAt"
+                    value={sharedForm.scheduledAt}
+                    onChange={handleSharedFormChange}
+                  />
+                </label>
+              </div>
+
+              <button type="submit" disabled={!sharedForm.friendId || !sharedForm.bookId}>
+                Enviar convite
+              </button>
+            </form>
+          )}
+        </article>
+
+        <article className="card">
+          <h2>Sessões compartilhadas</h2>
+          {sharedSessionInvites.length === 0 ? (
+            <p>Nenhuma sessão compartilhada até agora.</p>
+          ) : (
+            <ul className="list">
+              {sharedSessionInvites.map((invite) => {
+                const isCreator = invite.creatorId === currentUser.id;
+                const statusLabel = {
+                  pending: 'Pendente',
+                  accepted: 'Aceita',
+                  declined: 'Recusada',
+                  completed: 'Concluída',
+                }[invite.status];
+                return (
+                  <li key={invite.id} className="list__item list__item--stacked">
+                    <div>
+                      <strong>{invite.book?.title ?? 'Livro'}</strong>
+                      <span>
+                        {invite.durationMinutes} min • {statusLabel} •{' '}
+                        {isCreator ? 'Você convidou' : 'Você foi convidado'}
+                      </span>
+                      {invite.scheduledAt && (
+                        <small>
+                          Agendado para{' '}
+                          {new Date(invite.scheduledAt).toLocaleString('pt-BR', {
+                            day: '2-digit',
+                            month: '2-digit',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </small>
+                      )}
+                    </div>
+                    <div className="list__actions">
+                      {invite.status === 'pending' && invite.participantId === currentUser.id && (
+                        <>
+                          <button type="button" onClick={() => handleRespondInvite(invite.id, 'accept')}>
+                            Aceitar
+                          </button>
+                          <button type="button" onClick={() => handleRespondInvite(invite.id, 'decline')}>
+                            Recusar
+                          </button>
+                        </>
+                      )}
+
+                      {invite.status === 'accepted' && (
+                        <button type="button" onClick={() => handleCompleteInvite(invite)}>
+                          Registrar sessão conjunta
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </article>
+      </div>
     </section>
   );
 }
-
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../contexts/AppContext.jsx';
 import { api } from '../services/api.js';
 
@@ -28,6 +28,7 @@ export function LibraryPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState([]);
   const [searching, setSearching] = useState(false);
+  const searchDebounceRef = useRef();
 
   useEffect(() => {
     if (!editingBookId) {
@@ -131,21 +132,34 @@ export function LibraryPage() {
     await updateBookProgress(book.id, page);
   };
 
-  const handleSearch = async (event) => {
-    event.preventDefault();
-    const query = searchQuery.trim();
-    if (!query) return;
-
-    try {
-      setSearching(true);
-      const results = await api.searchBooks(query);
-      setSearchResults(results);
-    } catch (error) {
-      setFeedback(error.message ?? 'Não foi possível buscar livros no momento.');
-    } finally {
-      setSearching(false);
+  useEffect(() => {
+    if (searchDebounceRef.current) {
+      clearTimeout(searchDebounceRef.current);
     }
-  };
+
+    if (!searchQuery.trim() || searchQuery.trim().length < 3) {
+      setSearchResults([]);
+      return undefined;
+    }
+
+    searchDebounceRef.current = setTimeout(async () => {
+      try {
+        setSearching(true);
+        const results = await api.searchBooks(searchQuery.trim());
+        setSearchResults(results);
+      } catch (error) {
+        setFeedback(error.message ?? 'Não foi possível buscar livros no momento.');
+      } finally {
+        setSearching(false);
+      }
+    }, 500);
+
+    return () => {
+      if (searchDebounceRef.current) {
+        clearTimeout(searchDebounceRef.current);
+      }
+    };
+  }, [searchQuery, setFeedback]);
 
   const handleSelectSuggestion = (suggestion) => {
     setForm({
@@ -190,17 +204,15 @@ export function LibraryPage() {
         <article className="card">
           <h2>{editingBookId ? 'Editar livro' : 'Adicionar novo livro'}</h2>
 
-          <form className="form-inline" onSubmit={handleSearch}>
+          <div className="form-inline">
             <input
               type="search"
-              placeholder="Buscar por título ou autor (Google Books)"
+              placeholder="Busque por título ou autor (Google Books)"
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
             />
-            <button type="submit" disabled={!searchQuery.trim() || searching}>
-              {searching ? 'Buscando...' : 'Buscar'}
-            </button>
-          </form>
+            <span className="search-hint">{searching ? 'Buscando...' : 'Digite pelo menos 3 letras'}</span>
+          </div>
 
           {searchResults.length > 0 && (
             <div className="search-results">
@@ -208,6 +220,17 @@ export function LibraryPage() {
               <ul className="list">
                 {searchResults.map((result) => (
                   <li key={result.id} className="list__item">
+                    <div className="book-suggestion">
+                      {result.coverUrl ? (
+                        <img
+                          src={result.coverUrl}
+                          alt={`Capa de ${result.title}`}
+                          className="book-cover book-cover--small"
+                          loading="lazy"
+                        />
+                      ) : (
+                        <div className="book-cover book-cover--placeholder">📘</div>
+                      )}
                     <div>
                       <strong>{result.title}</strong>
                       <span>{result.author}</span>
@@ -216,6 +239,7 @@ export function LibraryPage() {
                       ) : (
                         <small>Idioma: {result.language?.toUpperCase() ?? 'N/A'}</small>
                       )}
+                    </div>
                     </div>
                     <button type="button" onClick={() => handleSelectSuggestion(result)}>
                       usar dados
@@ -320,8 +344,20 @@ export function LibraryPage() {
                 return (
                   <li key={book.id} className="list__item list__item--stacked">
                     <div>
+                      <div className="book-item">
+                        {book.coverUrl ? (
+                          <img
+                            src={book.coverUrl}
+                            alt={`Capa de ${book.title}`}
+                            className="book-cover"
+                            loading="lazy"
+                          />
+                        ) : (
+                          <div className="book-cover book-cover--placeholder">📚</div>
+                        )}
                       <strong>{book.title}</strong>
                       <span>{book.author}</span>
+                      </div>
                       <small>
                         {book.currentPage} / {book.totalPages} páginas — {progress}% •{' '}
                         {book.genre || 'sem gênero'} • {book.language?.toUpperCase() ?? 'PT-BR'}
