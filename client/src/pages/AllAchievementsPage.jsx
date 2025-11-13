@@ -9,22 +9,42 @@ export function AllAchievementsPage() {
 
   return (
     <section className="page">
-      <header className="page__header">
-        <h1>Todas as conquistas</h1>
-        <p>Conheça todas as badges disponíveis e descubra como desbloquear cada emoji.</p>
-      </header>
+      <section className="page-hero page-hero--soft">
+        <div className="page-hero__meta">
+          <span className="chip">Catálogo completo</span>
+          <h1 className="page-hero__title">Todas as conquistas</h1>
+          <p className="page-hero__subtitle">
+            Conheça cada emoji disponível, seus critérios de desbloqueio e quantos pontos adicionam ao seu perfil.
+          </p>
+        </div>
+      </section>
 
-      <ul className="list badges">
-        {badges.map((badge) => (
-          <li key={badge.id} className="list__item badge">
+      <div className="page-stack">
+        <section className="page-section">
+          <div className="section-heading">
             <div>
-              <strong>{badge.name}</strong>
-              <span>{badge.description}</span>
+              <h2>Lista de badges</h2>
+              <p>Role pela lista e descubra quais conquistas deseja desbloquear em seguida.</p>
             </div>
-            <small>{badge.points} pts</small>
-          </li>
-        ))}
-      </ul>
+            <span className="chip chip--ghost">{badges.length} conquistas disponíveis</span>
+          </div>
+
+          <ul className="badge-list">
+            {badges.map((badge) => (
+              <li key={badge.id} className="badge-card">
+                <div className="badge-card__emoji">{badge.emoji}</div>
+                <div className="badge-card__info">
+                  <strong>{badge.name}</strong>
+                  <span>{badge.description}</span>
+                </div>
+                <div className="badge-card__points">
+                  <span>{badge.points} pts</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
     </section>
   );
 }

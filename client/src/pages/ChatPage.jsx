@@ -54,6 +54,16 @@ export function ChatPage() {
     [myCommunities],
   );
 
+  const chatStats = useMemo(
+    () => ({
+      friends: friends.length,
+      communities: myCommunities.length,
+      generalMessages: chatMessages.general?.length ?? 0,
+      privateChannels: Object.keys(chatMessages.private ?? {}).length,
+    }),
+    [friends, myCommunities, chatMessages.general, chatMessages.private],
+  );
+
   useEffect(() => {
     if (!currentUser) return;
     loadChatHistory('general');
@@ -241,16 +251,46 @@ export function ChatPage() {
 
   return (
     <section className="page">
-      <header className="page__header">
-        <h1>Chat em tempo real</h1>
-        <p>
-          Converse com seus amigos, participe do chat geral ou interaja com as comunidades que você
-          acompanha.
-        </p>
-        <span className={`chat-status ${socketConnected ? 'chat-status--online' : 'chat-status--offline'}`}>
-          {socketConnected ? 'Conectado' : 'Reconectando...'}
-        </span>
-      </header>
+      <section className="page-hero page-hero--soft">
+        <div className="page-hero__meta">
+          <span className="chip">Conversas</span>
+          <h1 className="page-hero__title">Chat em tempo real</h1>
+          <p className="page-hero__subtitle">
+            Converse com seus amigos, participe do chat geral ou interaja com as comunidades que você acompanha.
+          </p>
+
+          <div className="metric-grid">
+            <div className="metric-card">
+              <span>Amigos conectados</span>
+              <strong>{chatStats.friends}</strong>
+              <small>Canais privados disponíveis</small>
+            </div>
+            <div className="metric-card">
+              <span>Comunidades</span>
+              <strong>{chatStats.communities}</strong>
+              <small>Salas coletivas</small>
+            </div>
+            <div className="metric-card">
+              <span>Mensagens gerais</span>
+              <strong>{chatStats.generalMessages}</strong>
+              <small>No canal aberto</small>
+            </div>
+            <div className="metric-card">
+              <span>Canais privados</span>
+              <strong>{chatStats.privateChannels}</strong>
+              <small>Históricos disponíveis</small>
+            </div>
+          </div>
+        </div>
+
+        <div className="page-hero__figure">
+          <div className="vision-highlight">
+            <span>Status</span>
+            <strong>{socketConnected ? 'Conectado' : 'Reconectando...'}</strong>
+            <p>As mensagens são enviadas em tempo real. Se a conexão oscilar, aguarde alguns instantes.</p>
+          </div>
+        </div>
+      </section>
 
       <div className="tabs">
         {chatTabs.map((tab) => (
@@ -267,8 +307,8 @@ export function ChatPage() {
 
       {renderParticipantsSelector()}
 
-      <article className="card chat-card">
-        <div className="chat-card__header">
+      <section className="page-section">
+        <div className="chat-card__header" style={{ paddingBottom: '0.75rem' }}>
           <h2>
             {activeTab === 'general' && 'Chat geral'}
             {activeTab === 'private' && (selectedFriend ? selectedFriend.name : 'Chat privado')}
@@ -332,7 +372,7 @@ export function ChatPage() {
             {isSending ? 'Enviando...' : 'Enviar'}
           </button>
         </form>
-      </article>
+      </section>
     </section>
   );
 }

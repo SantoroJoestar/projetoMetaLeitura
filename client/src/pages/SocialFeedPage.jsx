@@ -51,6 +51,20 @@ export function SocialFeedPage() {
   const [commentDrafts, setCommentDrafts] = useState({});
   const [revealedSpoilers, setRevealedSpoilers] = useState({});
 
+  const feedStats = useMemo(() => {
+    const total = posts.length;
+    const withImages = posts.filter((post) => post.images?.length).length;
+    const withRatings = posts.filter((post) => typeof post.rating === 'number').length;
+    const publicPosts = posts.filter((post) => post.visibility === 'public').length;
+
+    return {
+      total,
+      withImages,
+      withRatings,
+      publicPosts,
+    };
+  }, [posts]);
+
   const feedTitle = useMemo(() => {
     switch (scope) {
       case 'public':
@@ -78,24 +92,43 @@ export function SocialFeedPage() {
       }
     }
 
-    fetchPosts();
+    if (scope === 'friends') {
+      setLocalPosts(posts ?? []);
+    } else {
+      fetchPosts();
+    }
+
     return () => {
       ignore = true;
     };
-  }, [scope, listPosts]);
+  }, [scope, posts, listPosts]);
 
-  useEffect(() => {
-    if (scope === 'friends') {
-      setLocalPosts(posts ?? []);
-    }
-  }, [scope, posts]);
+  if (isInitializing) {
+    return null;
+  }
+
+  if (!currentUser) {
+    return (
+      <section className="page">
+        <header className="page__header">
+          <h1>Publicações</h1>
+        </header>
+        <p>Carregando informações do leitor...</p>
+      </section>
+    );
+  }
+
+  const feedData = scope === 'friends' ? posts : localPosts;
 
   const handleImageChange = (index, value) => {
-    setImages((prev) => {
-      const next = [...prev];
+    setImages((state) => {
+      const next = [...state];
       next[index] = value;
-      if (value && index === prev.length - 1) {
+      if (index === state.length - 1 && value) {
         next.push('');
+      }
+      if (!value && state.length > 1 && index !== state.length - 1) {
+        next.splice(index, 1);
       }
       return next;
     });
@@ -103,21 +136,14 @@ export function SocialFeedPage() {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
-    if (!content.trim() && !bookId) {
-      return;
-    }
-
-    const sanitizedImages = images
-      .map((item) => item.trim())
-      .filter((item, index) => item.length > 0 || index === 0);
 
     await createPost({
       content,
+      images: images.filter(Boolean),
       visibility,
-      images: sanitizedImages.filter(Boolean),
       containsSpoiler,
       bookId: bookId || null,
-      rating: bookId ? Number(rating) : null,
+      rating: bookId ? Number(rating) || null : null,
     });
 
     setContent('');
@@ -125,12 +151,16 @@ export function SocialFeedPage() {
     setContainsSpoiler(false);
     setBookId('');
     setRating(0);
-    await listPosts({ scope });
+    if (scope !== 'friends') {
+      await listPosts({ scope });
+    }
   };
 
   const handleToggleLike = async (postId) => {
     await togglePostLike(postId, { scope });
-    await listPosts({ scope });
+    if (scope !== 'friends') {
+      await listPosts({ scope });
+    }
   };
 
   const handleSubmitComment = async (postId) => {
@@ -152,192 +182,221 @@ export function SocialFeedPage() {
     await listPosts({ scope });
   };
 
-  if (isInitializing) {
-    return null;
-  }
-
-  if (!currentUser) {
-    return (
-      <section className="page">
-        <header className="page__header">
-          <h1>Publicações</h1>
-        </header>
-        <p>Carregando informações do leitor...</p>
-      </section>
-    );
-  }
-
-  const feedData = scope === 'friends' ? posts : localPosts;
-
   return (
     <section className="page">
-      <header className="page__header">
-        <h1>Publicações e resenhas</h1>
-        <p>Compartilhe suas leituras com amigos e com a comunidade.</p>
-      </header>
+      <section className="page-hero page-hero--soft">
+        <div className="page-hero__meta">
+          <span className="chip">Comunidade</span>
+          <h1 className="page-hero__title">Publicações & resenhas</h1>
+          <p className="page-hero__subtitle">
+            Compartilhe trechos, fotos e opiniões sobre suas leituras. Este é o lugar onde a sua estante
+            encontra a estante dos amigos.
+          </p>
 
-      <article className="card">
-        <h2>Nova publicação</h2>
-        <form className="form form--stacked" onSubmit={handleSubmit}>
-          <textarea
-            rows={4}
-            placeholder="Conte o que está lendo, compartilhe uma reflexão ou um trecho marcante..."
-            value={content}
-            onChange={(event) => setContent(event.target.value)}
-          />
-
-          <div className="form__row">
-            <label>
-              Livro da biblioteca (opcional)
-              <select value={bookId} onChange={(event) => setBookId(event.target.value)}>
-                <option value="">Sem livro vinculado</option>
-                {books.map((book) => (
-                  <option key={book.id} value={book.id}>
-                    {book.title} — {book.author}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label>
-              Sua nota
-              <input
-                type="number"
-                min="0"
-                max="5"
-                step="0.5"
-                value={rating}
-                onChange={(event) => setRating(event.target.value)}
-                disabled={!bookId}
-              />
-            </label>
+          <div className="highlight-pills">
+            <div className="highlight-pill">
+              <span>Total de posts</span>
+              <strong>{feedStats.total}</strong>
+              <small>Incluindo repostagens e registros</small>
+            </div>
+            <div className="highlight-pill">
+              <span>Posts com imagens</span>
+              <strong>{feedStats.withImages}</strong>
+              <small>Histórias contadas com fotos</small>
+            </div>
+            <div className="highlight-pill">
+              <span>Posts públicos</span>
+              <strong>{feedStats.publicPosts}</strong>
+              <small>Visíveis para toda a comunidade</small>
+            </div>
           </div>
-
-          <fieldset className="form__fieldset">
-            <legend>Imagens (URLs)</legend>
-            {images.map((image, index) => (
-              <input
-                key={index}
-                type="url"
-                value={image}
-                onChange={(event) => handleImageChange(index, event.target.value)}
-                placeholder={index === 0 ? 'https://exemplo.com/capa.jpg' : 'Adicionar outra imagem'}
-              />
-            ))}
-          </fieldset>
-
-          <div className="form__row">
-            <label className="checkbox">
-              <input
-                type="checkbox"
-                checked={containsSpoiler}
-                onChange={(event) => setContainsSpoiler(event.target.checked)}
-              />
-              Contém spoiler
-            </label>
-
-            <label>
-              Visibilidade
-              <select value={visibility} onChange={(event) => setVisibility(event.target.value)}>
-                <option value="friends">Somente amigos ({friends.length})</option>
-                <option value="public">Público</option>
-              </select>
-            </label>
-
-            <button type="submit" className="button">
-              Publicar
-            </button>
-          </div>
-        </form>
-      </article>
-
-      <article className="card">
-        <div className="tabs">
-          {tabs.map((tab) => (
-            <button
-              key={tab.value}
-              type="button"
-              className={`tab-button ${scope === tab.value ? 'tab-button--active' : ''}`}
-              onClick={() => setScope(tab.value)}
-            >
-              {tab.label}
-            </button>
-          ))}
         </div>
 
-        <h2>{feedTitle}</h2>
+        <div className="page-hero__figure">
+          <div className="vision-highlight">
+            <span>Dica de engajamento</span>
+            <strong>Inclua imagens e notas</strong>
+            <p>
+              Posts com fotos e avaliações geram mais comentários e ajudam novos leitores a descobrir livros
+              interessantes.
+            </p>
+          </div>
+        </div>
+      </section>
 
-        {loading ? (
-          <p>Carregando publicações...</p>
-        ) : feedData?.length === 0 ? (
-          <p>Sem publicações por aqui. Seja a primeira pessoa a compartilhar!</p>
-        ) : (
-          <ul className="list social-feed">
-            {feedData.map((post) => {
-              const createdAt = new Date(post.createdAt ?? Date.now());
-              const spoilerHidden = post.containsSpoiler && !revealedSpoilers[post.id];
-              const commentList = post.comments ?? [];
+      <div className="page-stack">
+        <section className="page-section">
+          <div className="section-heading">
+            <div>
+              <h2>Compartilhe algo novo</h2>
+              <p>Conte sobre o que está lendo ou compartilhe aquela frase que ficou na memória.</p>
+            </div>
+          </div>
 
-              return (
-                <li key={post.id} className="list__item list__item--stacked post">
-                  <header className="post__header">
-                    <div>
-                      <strong>{post.author?.name ?? 'Leitor'}</strong>
-                      <small>{createdAt.toLocaleString('pt-BR')}</small>
-                    </div>
-                    <span className="tag">
-                      {post.visibility === 'public' ? 'Público' : post.communityId ? 'Comunidade' : 'Amigos'}
-                    </span>
-                  </header>
+          <form className="form form--stacked" onSubmit={handleSubmit}>
+            <textarea
+              rows={4}
+              placeholder="Conte o que está lendo, compartilhe uma reflexão ou um trecho marcante..."
+              value={content}
+              onChange={(event) => setContent(event.target.value)}
+            />
 
-                  {post.repostOf && (
-                    <div className="post__repost">
-                      <span>🔁 Compartilhado de {post.repostOf.author?.name ?? 'Leitor'}</span>
-                    </div>
-                  )}
+            <div className="form__row">
+              <label>
+                Livro da biblioteca (opcional)
+                <select value={bookId} onChange={(event) => setBookId(event.target.value)}>
+                  <option value="">Sem livro vinculado</option>
+                  {books.map((book) => (
+                    <option key={book.id} value={book.id}>
+                      {book.title} — {book.author}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Sua nota
+                <input
+                  type="number"
+                  min="0"
+                  max="5"
+                  step="0.5"
+                  value={rating}
+                  onChange={(event) => setRating(event.target.value)}
+                  disabled={!bookId}
+                />
+              </label>
+            </div>
 
-                  <SpoilerContent
-                    hidden={spoilerHidden}
-                    onReveal={() =>
-                      setRevealedSpoilers((prev) => ({
-                        ...prev,
-                        [post.id]: true,
-                      }))
-                    }
-                  >
-                    {post.content?.length ? <p>{post.content}</p> : null}
-                  </SpoilerContent>
+            <fieldset className="form__fieldset">
+              <legend>Imagens (URLs)</legend>
+              {images.map((image, index) => (
+                <input
+                  key={index}
+                  type="url"
+                  value={image}
+                  onChange={(event) => handleImageChange(index, event.target.value)}
+                  placeholder={index === 0 ? 'https://exemplo.com/capa.jpg' : 'Adicionar outra imagem'}
+                />
+              ))}
+            </fieldset>
 
-                  {post.images?.length ? (
-                    <div className="post__images">
-                      {post.images.map((image) => (
-                        <img key={image} src={image} alt="Imagem da publicação" />
-                      ))}
-                    </div>
-                  ) : null}
+            <div className="form__row">
+              <label className="checkbox">
+                <input
+                  type="checkbox"
+                  checked={containsSpoiler}
+                  onChange={(event) => setContainsSpoiler(event.target.checked)}
+                />
+                Contém spoiler
+              </label>
 
-                  {post.rating !== null && (
-                    <div className="post__rating" aria-label={`Nota ${post.rating} de 5`}>
-                      <span>Nota: {post.rating.toFixed(1)} / 5</span>
-                    </div>
-                  )}
+              <label>
+                Visibilidade
+                <select value={visibility} onChange={(event) => setVisibility(event.target.value)}>
+                  <option value="friends">Somente amigos ({friends.length})</option>
+                  <option value="public">Público</option>
+                </select>
+              </label>
 
-                  <footer className="post__footer">
-                    <button type="button" onClick={() => handleToggleLike(post.id)}>
-                      {post.likedByCurrentUser ? '❤️' : '🤍'} {post.likesCount ?? 0}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setExpandedComments((prev) => ({
+              <button type="submit" className="button">
+                Publicar
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <section className="page-section">
+          <div className="section-heading">
+            <div>
+              <h2>{feedTitle}</h2>
+              <p>Veja o que a comunidade está lendo e comentando agora.</p>
+            </div>
+          </div>
+
+          <div className="tabs">
+            {tabs.map((tab) => (
+              <button
+                key={tab.value}
+                type="button"
+                className={`tab-button ${scope === tab.value ? 'tab-button--active' : ''}`}
+                onClick={() => setScope(tab.value)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {loading ? (
+            <p>Carregando publicações...</p>
+          ) : feedData?.length === 0 ? (
+            <p>Sem publicações por aqui. Seja a primeira pessoa a compartilhar!</p>
+          ) : (
+            <ul className="list social-feed">
+              {feedData.map((post) => {
+                const createdAt = new Date(post.createdAt ?? Date.now());
+                const spoilerHidden = post.containsSpoiler && !revealedSpoilers[post.id];
+                const commentList = post.comments ?? [];
+
+                return (
+                  <li key={post.id} className="list__item list__item--stacked post">
+                    <header className="post__header">
+                      <div>
+                        <strong>{post.author?.name ?? 'Leitor'}</strong>
+                        <small>{createdAt.toLocaleString('pt-BR')}</small>
+                      </div>
+                      <span className="tag">
+                        {post.visibility === 'public' ? 'Público' : post.communityId ? 'Comunidade' : 'Amigos'}
+                      </span>
+                    </header>
+
+                    {post.repostOf && (
+                      <div className="post__repost">
+                        <span>🔁 Compartilhado de {post.repostOf.author?.name ?? 'Leitor'}</span>
+                      </div>
+                    )}
+
+                    <SpoilerContent
+                      hidden={spoilerHidden}
+                      onReveal={() =>
+                        setRevealedSpoilers((prev) => ({
                           ...prev,
-                          [post.id]: !prev[post.id],
+                          [post.id]: true,
                         }))
                       }
                     >
-                      💬 {post.commentsCount ?? commentList.length}
-                    </button>
-                  </footer>
+                      {post.content?.length ? <p>{post.content}</p> : null}
+                    </SpoilerContent>
+
+                    {post.images?.length ? (
+                      <div className="post__images">
+                        {post.images.map((image) => (
+                          <img key={image} src={image} alt="Imagem da publicação" />
+                        ))}
+                      </div>
+                    ) : null}
+
+                    {post.rating !== null && (
+                      <div className="post__rating" aria-label={`Nota ${post.rating} de 5`}>
+                        <span>Nota: {post.rating.toFixed(1)} / 5</span>
+                      </div>
+                    )}
+
+                    <footer className="post__footer">
+                      <button type="button" onClick={() => handleToggleLike(post.id)}>
+                        {post.likedByCurrentUser ? '❤️' : '🤍'} {post.likesCount ?? 0}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedComments((prev) => ({
+                            ...prev,
+                            [post.id]: !prev[post.id],
+                          }))
+                        }
+                      >
+                        💬 {post.commentsCount ?? commentList.length}
+                      </button>
+                    </footer>
 
                     {expandedComments[post.id] && (
                       <div className="post__comments">
@@ -355,7 +414,7 @@ export function SocialFeedPage() {
                                 {(comment.userId === currentUser.id || post.userId === currentUser.id) && (
                                   <button
                                     type="button"
-                                    className="button--ghost"
+                                    className="ghost-button"
                                     onClick={() => handleRemoveComment(post.id, comment.id)}
                                   >
                                     Remover
@@ -377,7 +436,10 @@ export function SocialFeedPage() {
                             type="text"
                             value={commentDrafts[post.id] ?? ''}
                             onChange={(event) =>
-                              setCommentDrafts((prev) => ({ ...prev, [post.id]: event.target.value }))
+                              setCommentDrafts((prev) => ({
+                                ...prev,
+                                [post.id]: event.target.value,
+                              }))
                             }
                             placeholder="Escreva um comentário..."
                           />
@@ -385,12 +447,13 @@ export function SocialFeedPage() {
                         </form>
                       </div>
                     )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </article>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      </div>
     </section>
   );
 }

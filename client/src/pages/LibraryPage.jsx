@@ -41,6 +41,35 @@ export function LibraryPage() {
     return [...books].sort((a, b) => a.title.localeCompare(b.title, 'pt-BR'));
   }, [books]);
 
+  const libraryStats = useMemo(() => {
+    if (!books.length) {
+      return {
+        total: 0,
+        totalPages: 0,
+        completed: 0,
+        averageRating: '—',
+        withCover: 0,
+      };
+    }
+
+    const totalPages = books.reduce((sum, book) => sum + Number(book.totalPages ?? 0), 0);
+    const completed = books.filter((book) => (book.currentPage ?? 0) >= Number(book.totalPages ?? 0)).length;
+    const ratedBooks = books.filter((book) => Number.isFinite(Number(book.averageRating)));
+    const averageRating =
+      ratedBooks.length > 0
+        ? (ratedBooks.reduce((sum, book) => sum + Number(book.averageRating ?? 0), 0) / ratedBooks.length).toFixed(1)
+        : '—';
+    const withCover = books.filter((book) => Boolean(book.coverUrl)).length;
+
+    return {
+      total: books.length,
+      totalPages,
+      completed,
+      averageRating,
+      withCover,
+    };
+  }, [books]);
+
   if (isInitializing) {
     return null;
   }
@@ -179,22 +208,62 @@ export function LibraryPage() {
 
   return (
     <section className="page">
-      <header className="page__header">
-        <h1>Biblioteca</h1>
-        <p>Gerencie seus livros, edite detalhes e acompanhe o progresso de leitura.</p>
-      </header>
+      <section className="page-hero page-hero--soft">
+        <div className="page-hero__meta">
+          <span className="chip">Coleção</span>
+          <h1 className="page-hero__title">Minha biblioteca</h1>
+          <p className="page-hero__subtitle">
+            Cadastre novos títulos, edite as informações e acompanhe o progresso de leitura com
+            recomendações personalizadas.
+          </p>
 
-      <div className="tabs">
+          <div className="metric-grid">
+            <div className="metric-card">
+              <span>Total de livros</span>
+              <strong>{libraryStats.total}</strong>
+              <small>{libraryStats.completed} concluídos</small>
+            </div>
+            <div className="metric-card">
+              <span>Páginas catalogadas</span>
+              <strong>{libraryStats.totalPages}</strong>
+              <small>Soma dos volumes registrados</small>
+            </div>
+            <div className="metric-card">
+              <span>Média de avaliações</span>
+              <strong>{libraryStats.averageRating}</strong>
+              <small>{books.filter((book) => book.ratingsCount).length} títulos avaliados</small>
+            </div>
+            <div className="metric-card">
+              <span>Capas personalizadas</span>
+              <strong>{libraryStats.withCover}</strong>
+              <small>Livros com artes cadastradas</small>
+            </div>
+          </div>
+        </div>
+
+        <div className="page-hero__figure">
+          <div className="vision-highlight">
+            <span>Dica</span>
+            <strong>Busque novas referências</strong>
+            <p>
+              Use a pesquisa integrada ao Google Books para preencher automaticamente título, autor e capa.
+              Quanto mais precisa a catalogação, melhores as recomendações.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <div className="library-tabs">
         <button
           type="button"
-          className={activeTab === 'form' ? 'tab tab--active' : 'tab'}
+          className={`tab-button ${activeTab === 'form' ? 'tab-button--active' : ''}`}
           onClick={() => setActiveTab('form')}
         >
           {editingBookId ? 'Editar livro' : 'Adicionar livro'}
         </button>
         <button
           type="button"
-          className={activeTab === 'list' ? 'tab tab--active' : 'tab'}
+          className={`tab-button ${activeTab === 'list' ? 'tab-button--active' : ''}`}
           onClick={() => setActiveTab('list')}
         >
           Minha lista ({books.length})
@@ -202,17 +271,27 @@ export function LibraryPage() {
       </div>
 
       {activeTab === 'form' && (
-        <article className="card">
-          <h2>{editingBookId ? 'Editar livro' : 'Adicionar novo livro'}</h2>
+        <section className="page-section">
+          <div className="section-heading">
+            <div>
+              <h2>{editingBookId ? 'Editar livro' : 'Adicionar novo livro'}</h2>
+              <p>Busque, preencha automaticamente e personalize sua estante.</p>
+            </div>
+            {editingBookId && (
+              <button type="button" className="ghost-button" onClick={resetForm}>
+                Cancelar edição
+              </button>
+            )}
+          </div>
 
-          <div className="form-inline">
+          <div className="library-search">
             <input
               type="search"
-              placeholder="Busque por título ou autor (Google Books)"
+              placeholder="Buscar no Google Books (título, autor ou ISBN)"
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
             />
-            <span className="search-hint">{searching ? 'Buscando...' : 'Digite pelo menos 3 letras'}</span>
+            <span>{searching ? 'Buscando...' : 'Digite pelo menos 3 letras para pesquisar'}</span>
           </div>
 
           {searchResults.length > 0 && (
@@ -232,18 +311,20 @@ export function LibraryPage() {
                       ) : (
                         <div className="book-cover book-cover--placeholder">📘</div>
                       )}
-                    <div>
-                      <strong>{result.title}</strong>
-                      <span>{result.author}</span>
-                      {result.pageCount ? (
-                        <small>{result.pageCount} páginas • {result.language?.toUpperCase()}</small>
-                      ) : (
-                        <small>Idioma: {result.language?.toUpperCase() ?? 'N/A'}</small>
-                      )}
+                      <div>
+                        <strong>{result.title}</strong>
+                        <span>{result.author}</span>
+                        {result.pageCount ? (
+                          <small>
+                            {result.pageCount} páginas • {result.language?.toUpperCase()}
+                          </small>
+                        ) : (
+                          <small>Idioma: {result.language?.toUpperCase() ?? 'N/A'}</small>
+                        )}
+                      </div>
                     </div>
-                    </div>
-                    <button type="button" onClick={() => handleSelectSuggestion(result)}>
-                      usar dados
+                    <button type="button" className="button" onClick={() => handleSelectSuggestion(result)}>
+                      Usar dados
                     </button>
                   </li>
                 ))}
@@ -251,27 +332,15 @@ export function LibraryPage() {
             </div>
           )}
 
-          <form className="form" onSubmit={handleSubmit}>
+          <form className="form form--stacked" onSubmit={handleSubmit}>
             <label>
               Título
-              <input
-                type="text"
-                name="title"
-                value={form.title}
-                onChange={handleChange}
-                required
-              />
+              <input type="text" name="title" value={form.title} onChange={handleChange} required />
             </label>
 
             <label>
               Autor
-              <input
-                type="text"
-                name="author"
-                value={form.author}
-                onChange={handleChange}
-                required
-              />
+              <input type="text" name="author" value={form.author} onChange={handleChange} required />
             </label>
 
             <div className="form__row">
@@ -302,83 +371,84 @@ export function LibraryPage() {
             <div className="form__row">
               <label>
                 Idioma
-                <input
-                  type="text"
-                  name="language"
-                  value={form.language}
-                  onChange={handleChange}
-                />
+                <input type="text" name="language" value={form.language} onChange={handleChange} />
               </label>
 
               <label>
                 Capa (URL)
-                <input
-                  type="url"
-                  name="coverUrl"
-                  value={form.coverUrl}
-                  onChange={handleChange}
-                />
+                <input type="url" name="coverUrl" value={form.coverUrl} onChange={handleChange} />
               </label>
             </div>
 
             <div className="form__actions">
-              <button type="submit">{editingBookId ? 'Salvar alterações' : 'Cadastrar livro'}</button>
-              {editingBookId && (
-                <button type="button" className="button--ghost" onClick={resetForm}>
-                  Cancelar edição
-                </button>
-              )}
+              <button type="submit" className="button">
+                {editingBookId ? 'Salvar alterações' : 'Cadastrar livro'}
+              </button>
             </div>
           </form>
-        </article>
+        </section>
       )}
 
       {activeTab === 'list' && (
-        <article className="card">
-          <h2>Meus livros</h2>
+        <section className="page-section">
+          <div className="section-heading">
+            <div>
+              <h2>Meus livros</h2>
+              <p>Sua estante digital com todos os títulos organizados.</p>
+            </div>
+            <span className="chip chip--ghost">{sortedBooks.length} cadastrados</span>
+          </div>
           {sortedBooks.length === 0 ? (
-            <p>Nenhum livro cadastrado ainda. Comece adicionando seus títulos favoritos!</p>
+            <p className="muted">Nenhum livro cadastrado ainda. Comece adicionando seus títulos favoritos!</p>
           ) : (
-            <ul className="list">
+            <ul className="library-list">
               {sortedBooks.map((book) => {
                 const progress = Math.round((book.currentPage / book.totalPages) * 100) || 0;
                 return (
-                  <li key={book.id} className="list__item list__item--stacked">
-                    <div>
-                      <div className="book-item">
-                        {book.coverUrl ? (
-                          <img
-                            src={book.coverUrl}
-                            alt={`Capa de ${book.title}`}
-                            className="book-cover"
-                            loading="lazy"
-                          />
-                        ) : (
-                          <div className="book-cover book-cover--placeholder">📚</div>
-                        )}
-                      <strong>{book.title}</strong>
-                      <span>{book.author}</span>
+                  <li key={book.id} className="book-card">
+                    <div className="book-card__head">
+                      {book.coverUrl ? (
+                        <img
+                          src={book.coverUrl}
+                          alt={`Capa de ${book.title}`}
+                          className="book-cover"
+                          loading="lazy"
+                        />
+                      ) : (
+                        <div className="book-cover book-cover--placeholder">📚</div>
+                      )}
+                      <div className="book-card__meta">
+                        <strong>{book.title}</strong>
+                        <span>{book.author}</span>
+                        <small>
+                          {book.genre || 'sem gênero'} • {book.language?.toUpperCase() ?? 'PT-BR'}
+                        </small>
                       </div>
-                      <small>
-                        {book.currentPage} / {book.totalPages} páginas — {progress}% •{' '}
-                        {book.genre || 'sem gênero'} • {book.language?.toUpperCase() ?? 'PT-BR'}
+                    </div>
+                    <div className="book-card__progress">
+                      <div className="progress-bar">
+                        <div className="progress-bar__fill" style={{ width: `${progress}%` }} />
+                      </div>
+                      <small className="progress-bar__label">
+                        {book.currentPage} / {book.totalPages} páginas • {progress}%
                       </small>
-                      <small>
+                      <small className="book-card__rating">
                         Nota média: {Number(book.averageRating ?? 0).toFixed(1)} ({book.ratingsCount ?? 0})
                       </small>
                     </div>
-                    <div className="list__actions">
-                      <button type="button" onClick={() => handleUpdateProgress(book)}>
+                    <div className="book-card__actions">
+                      <button type="button" className="button" onClick={() => handleUpdateProgress(book)}>
                         Atualizar progresso
                       </button>
-                      <button type="button" onClick={() => handleEdit(book)}>
+                      <button type="button" className="ghost-button" onClick={() => handleEdit(book)}>
                         Editar
                       </button>
-                      <button type="button" onClick={() => handleDelete(book.id)}>
+                      <button type="button" className="ghost-button" onClick={() => handleDelete(book.id)}>
                         Excluir
                       </button>
                       <button
                         type="button"
+                        className="ghost-button"
                         onClick={async () => {
                           const value = window.prompt('Qual sua nota para este livro? (0 a 5)', '4.5');
                           if (value === null) return;
@@ -390,7 +460,7 @@ export function LibraryPage() {
                           await rateBook(book.id, { rating: numeric });
                         }}
                       >
-                        Avaliar livro
+                        Avaliar
                       </button>
                     </div>
                   </li>
@@ -398,7 +468,7 @@ export function LibraryPage() {
               })}
             </ul>
           )}
-        </article>
+        </section>
       )}
     </section>
   );

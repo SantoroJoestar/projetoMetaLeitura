@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../contexts/AppContext.jsx';
 import { readingMoodOptions } from '../constants/options.js';
 
@@ -59,19 +59,45 @@ export function SessionsPage() {
     return () => clearInterval(interval);
   }, [isTimerRunning]);
 
-  const readingSummary = useMemo(() => {
-    if (!sessions.length) {
-      return null;
-    }
+  const sessionStats = useMemo(() => {
+    const totalSessions = sessions.length;
+    const totalMinutes = sessions.reduce(
+      (sum, session) => sum + Number(session.durationMinutes ?? 0),
+      0,
+    );
+    const totalPages = sessions.reduce(
+      (sum, session) => sum + Number(session.pagesRead ?? 0),
+      0,
+    );
+    const averagePace = totalMinutes
+      ? `${Math.round((totalPages / totalMinutes) * 10) / 10} pág/min`
+      : '—';
 
-    const totalMinutes = sessions.reduce((sum, session) => sum + session.durationMinutes, 0);
-    const totalPages = sessions.reduce((sum, session) => sum + session.pagesRead, 0);
+    const pendingInvites = sharedSessionInvites.filter((invite) => invite.status === 'pending');
+    const upcomingInvite = sharedSessionInvites
+      .filter((invite) => invite.scheduledAt && invite.status === 'accepted')
+      .sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime())[0] ?? null;
+
+    const favouriteMood = (() => {
+      if (!sessions.length) return null;
+      const count = sessions.reduce((acc, session) => {
+        const key = session.mood ?? 'equilibrado';
+        acc[key] = (acc[key] ?? 0) + 1;
+        return acc;
+      }, {});
+      return Object.entries(count).sort(([, a], [, b]) => b - a)[0]?.[0] ?? null;
+    })();
 
     return {
+      totalSessions,
       totalMinutes,
       totalPages,
+      averagePace,
+      pendingInvites: pendingInvites.length,
+      upcomingInvite,
+      favouriteMood,
     };
-  }, [sessions]);
+  }, [sessions, sharedSessionInvites]);
 
   if (isInitializing) {
     return null;
@@ -177,43 +203,107 @@ export function SessionsPage() {
 
   return (
     <section className="page">
-      <header className="page__header">
-        <h1>Sessões de leitura</h1>
-        <p>Registre suas leituras diárias manualmente ou usando o cronômetro embutido.</p>
-      </header>
+      <section className="page-hero page-hero--soft">
+        <div className="page-hero__meta">
+          <span className="chip">Rotina</span>
+          <h1 className="page-hero__title">Sessões de leitura</h1>
+          <p className="page-hero__subtitle">
+            Registre leituras, convide amigos e acompanhe o ritmo com um cronômetro acolhedor e um histórico
+            sempre ao alcance.
+          </p>
 
-      <div className="grid">
-        <article className="card">
-          <h2>Nova sessão</h2>
-          <form className="form" onSubmit={handleSubmit}>
+          <div className="highlight-pills">
+            <div className="highlight-pill">
+              <span>Total de sessões</span>
+              <strong>{sessionStats.totalSessions}</strong>
+              <small>{sessionStats.totalMinutes} minutos guardados</small>
+            </div>
+            <div className="highlight-pill">
+              <span>Páginas lidas</span>
+              <strong>{sessionStats.totalPages}</strong>
+              <small>Histórias que passaram pelas suas mãos</small>
+            </div>
+            <div className="highlight-pill">
+              <span>Convites em aberto</span>
+              <strong>{sessionStats.pendingInvites}</strong>
+              <small>Chame alguém para dividir as páginas</small>
+            </div>
+          </div>
+        </div>
+
+        <div className="page-hero__figure">
+          <div className="vision-highlight">
+            <span>Próxima sessão</span>
+            {sessionStats.upcomingInvite ? (
+              <>
+                <strong>{sessionStats.upcomingInvite.book?.title ?? 'Leitura coletiva'}</strong>
+                <p>
+                  Agendada para{' '}
+                  {new Date(sessionStats.upcomingInvite.scheduledAt).toLocaleString('pt-BR', {
+                    day: '2-digit',
+                    month: 'long',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                  . Prepare o ambiente e convide quem ainda não confirmou.
+                </p>
+              </>
+            ) : (
+              <>
+                <strong>Sem agenda marcada</strong>
+                <p>
+                  Convide um amigo ou inicie uma sessão rápida para manter sua constância. Seu humor favorito
+                  tem sido {sessionStats.favouriteMood ?? 'equilibrado'}.
+                </p>
+              </>
+            )}
+          </div>
+        </div>
+      </section>
+
+      <div className="page-stack">
+        <section className="page-section">
+          <div className="section-heading">
+            <div>
+              <h2>Registrar uma nova sessão</h2>
+              <p>Escolha um livro, acompanhe o tempo e escreva o que achou da leitura.</p>
+            </div>
+          </div>
+
+          <form className="form form--stacked" onSubmit={handleSubmit}>
             <label>
               Livro
               <select name="bookId" value={form.bookId} onChange={handleChange} required>
                 <option value="">Selecione um livro</option>
                 {books.map((book) => (
                   <option key={book.id} value={book.id}>
-                    {book.title}
+                    {book.title} — {book.author}
                   </option>
                 ))}
               </select>
             </label>
 
-            <div className="timer">
-              <div className="timer__display">{formatTime(timerSeconds)}</div>
-              <div className="timer__actions">
+            <div className="session-timer">
+              <div className="session-timer__display">{formatTime(timerSeconds)}</div>
+              <div className="session-timer__controls">
                 {!isTimerRunning ? (
-                  <button type="button" onClick={startTimer}>
+                  <button type="button" className="button" onClick={startTimer}>
                     Iniciar
                   </button>
                 ) : (
-                  <button type="button" onClick={pauseTimer}>
+                  <button type="button" className="ghost-button" onClick={pauseTimer}>
                     Pausar
                   </button>
                 )}
-                <button type="button" onClick={applyTimerValue} disabled={timerSeconds === 0}>
+                <button
+                  type="button"
+                  className="ghost-button"
+                  onClick={applyTimerValue}
+                  disabled={timerSeconds === 0}
+                >
                   Usar tempo
                 </button>
-                <button type="button" onClick={resetTimer}>
+                <button type="button" className="ghost-button" onClick={resetTimer}>
                   Zerar
                 </button>
               </div>
@@ -221,7 +311,7 @@ export function SessionsPage() {
 
             <div className="form__row">
               <label>
-                Minutos
+                Minutos lidos
                 <input
                   type="number"
                   min="1"
@@ -245,80 +335,116 @@ export function SessionsPage() {
               </label>
             </div>
 
-            <label>
-              Como estava se sentindo?
-              <select name="mood" value={form.mood} onChange={handleChange}>
-                {readingMoodOptions.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="form__row">
+              <label>
+                Humor
+                <select name="mood" value={form.mood} onChange={handleChange}>
+                  {readingMoodOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label>
+                Página final (opcional)
+                <input
+                  type="number"
+                  min="0"
+                  name="pageAfterSession"
+                  value={form.pageAfterSession}
+                  onChange={handleChange}
+                  placeholder="Ex: 132"
+                />
+              </label>
+            </div>
 
             <label>
-              Página final (opcional)
-              <input
-                type="number"
-                min="0"
-                name="pageAfterSession"
-                value={form.pageAfterSession}
+              Anotações
+              <textarea
+                name="notes"
+                rows={3}
+                value={form.notes}
                 onChange={handleChange}
+                placeholder="Resumo rápido, trechos marcantes ou comentários sobre a sessão."
               />
             </label>
 
-            <label>
-              Notas
-              <textarea name="notes" rows={3} value={form.notes} onChange={handleChange} />
-            </label>
-
-            <button type="submit">Registrar sessão</button>
+            <button type="submit" className="button">
+              Registrar sessão
+            </button>
           </form>
-        </article>
+        </section>
 
-        <article className="card">
-          <h2>Histórico</h2>
+        <section className="page-section">
+          <div className="section-heading">
+            <div>
+              <h2>Histórico recente</h2>
+              <p>Uma linha do tempo das últimas leituras registradas.</p>
+            </div>
+          </div>
+
           {sessions.length === 0 ? (
-            <p>Nenhuma sessão registrada.</p>
+            <p className="muted">Nenhuma sessão registrada. Use o formulário para iniciar.</p>
           ) : (
-            <ul className="list">
-              {sessions.map((session) => {
+            <ul className="session-history">
+              {sessions.slice(0, 6).map((session) => {
                 const book = books.find((item) => item.id === session.bookId);
+                const createdAt = session.createdAt ? new Date(session.createdAt) : null;
                 return (
-                  <li key={session.id} className="list__item">
+                  <li key={session.id} className="session-history__item">
                     <div>
-                      <strong>{book?.title ?? 'Livro'}</strong>
+                      <strong>{book?.title ?? 'Sessão de leitura'}</strong>
                       <span>
-                        {session.pagesRead} páginas em {session.durationMinutes} minutos
+                        {session.pagesRead} páginas • {session.durationMinutes} min
                       </span>
                     </div>
-                    <small>Humor: {session.mood}</small>
+                    <div className="session-history__meta">
+                      <span className="chip chip--ghost">{session.mood ?? 'equilibrado'}</span>
+                      {createdAt && (
+                        <small>{createdAt.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</small>
+                      )}
+                    </div>
                   </li>
                 );
               })}
             </ul>
           )}
 
-          {readingSummary && (
+          {sessionStats.totalSessions > 6 && (
+            <p className="muted">
+              Exibindo as 6 sessões mais recentes. Consulte o relatório completo em Estatísticas.
+            </p>
+          )}
+
+          {sessionStats.totalPages > 0 && (
             <footer className="summary">
-              <strong>Resumo recente</strong>
+              <strong>Resumo acumulado</strong>
               <span>
-                {readingSummary.totalPages} páginas e {readingSummary.totalMinutes} minutos registrados.
+                {sessionStats.totalPages} páginas e {sessionStats.totalMinutes} minutos registrados em{' '}
+                {sessionStats.totalSessions} sessões.
               </span>
             </footer>
           )}
-        </article>
-      </div>
+        </section>
 
-      <div className="grid">
-        <article className="card">
-          <h2>Convidar amigo para sessão conjunta</h2>
+        <section className="page-section">
+          <div className="section-heading">
+            <div>
+              <h2>Convidar um amigo</h2>
+              <p>Compartilhe uma sessão para lerem juntos no mesmo horário.</p>
+            </div>
+          </div>
+
           {friends.length === 0 ? (
-            <p>Adicione amigos para convidá-los para sessões em tempo real.</p>
+            <p className="muted">
+              Adicione amigos para convidá-los para sessões em tempo real e registrar o progresso conjunto.
+            </p>
           ) : (
-            <form className="form" onSubmit={handleSharedInvite}>
+            <form className="form form--stacked" onSubmit={handleSharedInvite}>
               <label>
-                Amigo
+                Selecionar amigo
                 <select
                   name="friendId"
                   value={sharedForm.friendId}
@@ -335,7 +461,7 @@ export function SessionsPage() {
               </label>
 
               <label>
-                Livro
+                Livro escolhido
                 <select
                   name="bookId"
                   value={sharedForm.bookId}
@@ -375,19 +501,25 @@ export function SessionsPage() {
                 </label>
               </div>
 
-              <button type="submit" disabled={!sharedForm.friendId || !sharedForm.bookId}>
+              <button type="submit" className="button" disabled={!sharedForm.friendId || !sharedForm.bookId}>
                 Enviar convite
               </button>
             </form>
           )}
-        </article>
+        </section>
 
-        <article className="card">
-          <h2>Sessões compartilhadas</h2>
+        <section className="page-section">
+          <div className="section-heading">
+            <div>
+              <h2>Sessões compartilhadas</h2>
+              <p>Acompanhe convites enviados e recebidos.</p>
+            </div>
+          </div>
+
           {sharedSessionInvites.length === 0 ? (
-            <p>Nenhuma sessão compartilhada até agora.</p>
+            <p className="muted">Nenhuma sessão compartilhada até agora.</p>
           ) : (
-            <ul className="list">
+            <ul className="session-invites">
               {sharedSessionInvites.map((invite) => {
                 const isCreator = invite.creatorId === currentUser.id;
                 const statusLabel = {
@@ -396,40 +528,52 @@ export function SessionsPage() {
                   declined: 'Recusada',
                   completed: 'Concluída',
                 }[invite.status];
+                const scheduled =
+                  invite.scheduledAt &&
+                  new Date(invite.scheduledAt).toLocaleString('pt-BR', {
+                    day: '2-digit',
+                    month: 'long',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  });
+
                 return (
-                  <li key={invite.id} className="list__item list__item--stacked">
-                    <div>
+                  <li key={invite.id} className="session-invite">
+                    <div className="session-invite__info">
                       <strong>{invite.book?.title ?? 'Livro'}</strong>
                       <span>
                         {invite.durationMinutes} min • {statusLabel} •{' '}
                         {isCreator ? 'Você convidou' : 'Você foi convidado'}
                       </span>
-                      {invite.scheduledAt && (
-                        <small>
-                          Agendado para{' '}
-                          {new Date(invite.scheduledAt).toLocaleString('pt-BR', {
-                            day: '2-digit',
-                            month: '2-digit',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </small>
-                      )}
+                      {scheduled && <small>Agendado para {scheduled}</small>}
                     </div>
-                    <div className="list__actions">
+
+                    <div className="session-invite__actions">
                       {invite.status === 'pending' && invite.participantId === currentUser.id && (
                         <>
-                          <button type="button" onClick={() => handleRespondInvite(invite.id, 'accept')}>
+                          <button
+                            type="button"
+                            className="button"
+                            onClick={() => handleRespondInvite(invite.id, 'accept')}
+                          >
                             Aceitar
                           </button>
-                          <button type="button" onClick={() => handleRespondInvite(invite.id, 'decline')}>
+                          <button
+                            type="button"
+                            className="ghost-button"
+                            onClick={() => handleRespondInvite(invite.id, 'decline')}
+                          >
                             Recusar
                           </button>
                         </>
                       )}
 
                       {invite.status === 'accepted' && (
-                        <button type="button" onClick={() => handleCompleteInvite(invite)}>
+                        <button
+                          type="button"
+                          className="button"
+                          onClick={() => handleCompleteInvite(invite)}
+                        >
                           Registrar sessão conjunta
                         </button>
                       )}
@@ -439,7 +583,7 @@ export function SessionsPage() {
               })}
             </ul>
           )}
-        </article>
+        </section>
       </div>
     </section>
   );

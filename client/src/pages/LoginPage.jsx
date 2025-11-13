@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useApp } from '../contexts/AppContext.jsx';
 
@@ -9,6 +9,14 @@ export function LoginPage() {
     email: '',
     password: '',
   });
+
+  const highlights = useMemo(
+    () => [
+      { label: 'Leitores conectados', value: '15k+', helper: 'Comunidade ativa diariamente' },
+      { label: 'Metas cumpridas', value: '82%', helper: 'Usuários batem objetivos com o painel' },
+    ],
+    [],
+  );
 
   if (isInitializing) {
     return null;
@@ -38,41 +46,70 @@ export function LoginPage() {
 
   return (
     <section className="page">
-      <header className="page__header">
-        <h1>Entrar</h1>
-        <p>Acesse sua conta para continuar acompanhando o seu progresso de leitura.</p>
-      </header>
+      <section className="page-hero">
+        <div className="page-hero__meta">
+          <span className="chip">Acesso</span>
+          <h1 className="page-hero__title">Entre para continuar</h1>
+          <p className="page-hero__subtitle">
+            Retome sua jornada de leitura, acompanhe metas e participe das comunidades com um único
+            painel.
+          </p>
 
-      <form className="form" onSubmit={handleSubmit}>
-        <label>
-          E-mail
-          <input
-            type="email"
-            name="email"
-            value={credentials.email}
-            onChange={handleChange}
-            required
-          />
-        </label>
+          <div className="metric-grid">
+            {highlights.map((item) => (
+              <div key={item.label} className="metric-card">
+                <span>{item.label}</span>
+                <strong>{item.value}</strong>
+                <small>{item.helper}</small>
+              </div>
+            ))}
+          </div>
+        </div>
 
-        <label>
-          Senha
-          <input
-            type="password"
-            name="password"
-            value={credentials.password}
-            onChange={handleChange}
-            required
-            minLength={6}
-          />
-        </label>
+        <div className="page-hero__figure" aria-hidden="true" />
+      </section>
 
-        <button type="submit">Entrar</button>
-      </form>
+      <article className="card auth-card">
+        <div className="card__header">
+          <div>
+            <span className="subheading">Conta Meta de Leitura</span>
+            <h2>Faça login</h2>
+          </div>
+        </div>
 
-      <p className="auth-helper">
-        Ainda não tem conta? <Link to="/cadastro">Cadastre-se aqui</Link>.
-      </p>
+        <form className="form form--stacked" onSubmit={handleSubmit}>
+          <label>
+            E-mail
+            <input
+              type="email"
+              name="email"
+              value={credentials.email}
+              onChange={handleChange}
+              required
+            />
+          </label>
+
+          <label>
+            Senha
+            <input
+              type="password"
+              name="password"
+              value={credentials.password}
+              onChange={handleChange}
+              required
+              minLength={6}
+            />
+          </label>
+
+          <button type="submit" className="button">
+            Entrar
+          </button>
+        </form>
+
+        <p className="auth-helper">
+          Ainda não tem conta? <Link to="/cadastro">Cadastre-se aqui</Link>.
+        </p>
+      </article>
     </section>
   );
 }

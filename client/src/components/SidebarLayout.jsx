@@ -1,4 +1,4 @@
-import { NavLink, Outlet } from 'react-router-dom';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useApp } from '../contexts/AppContext.jsx';
 import { NotificationsBell } from './NotificationsBell.jsx';
 
@@ -17,27 +17,46 @@ const menuItems = [
 ];
 
 export function SidebarLayout() {
-  const { currentUser, feedback, setFeedback, signOut } = useApp();
+  const { currentUser, feedback, setFeedback, signOut, theme, toggleTheme } = useApp();
+  const location = useLocation();
+
+  const userName = currentUser?.name ?? 'Leitor convidado';
+  const userEmail = currentUser?.email ?? 'Faça login para personalizar';
+  const initials =
+    userName
+      .split(' ')
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase())
+      .join('') || 'ML';
 
   return (
     <div className="layout">
       <aside className="sidebar">
-        <div className="sidebar__brand">
-          <span>Meta de Leitura</span>
+        <div className="sidebar__head">
+          <div className="sidebar__brand">
+            <span>Meta de Leitura</span>
+            <span>Painel</span>
+          </div>
+          <button
+            type="button"
+            className="theme-switch"
+            aria-label={`Ativar modo ${theme === 'light' ? 'escuro' : 'claro'}`}
+            onClick={toggleTheme}
+          >
+            {theme === 'light' ? '🌙' : '☀️'}
+          </button>
         </div>
 
-        {currentUser ? (
-          <div className="sidebar__user">
-            <p>Logado como</p>
-            <strong>{currentUser.name}</strong>
-            <small>{currentUser.email}</small>
+        <div className="sidebar__user-card">
+          <div className="sidebar__user-avatar" aria-hidden="true">
+            {initials}
           </div>
-        ) : (
-          <div className="sidebar__user sidebar__user--empty">
-            <p>Nenhum leitor selecionado</p>
-            <small>Use Login para escolher</small>
+          <div className="sidebar__user-info">
+            <strong>{userName}</strong>
+            <small>{userEmail}</small>
           </div>
-        )}
+        </div>
 
         <nav className="sidebar__nav">
           {menuItems.map((item) => (
@@ -49,10 +68,19 @@ export function SidebarLayout() {
               {item.label}
             </NavLink>
           ))}
-          <button type="button" className="navlink navlink--action" onClick={signOut}>
-            Sair
-          </button>
         </nav>
+
+        <div className="sidebar__support">
+          <strong>Precisa de ajuda?</strong>
+          <p>Nossa equipe está pronta para apoiar sua jornada de leitura.</p>
+          <button type="button" className="sidebar__support-button">
+            Abrir suporte
+          </button>
+        </div>
+
+        <button type="button" className="sidebar__signout" onClick={signOut}>
+          Sair
+        </button>
       </aside>
 
       <main className="main">
@@ -70,10 +98,11 @@ export function SidebarLayout() {
         )}
 
         <div className="main__content">
-          <Outlet />
+          <div key={location.pathname} className="page-transition">
+            <Outlet />
+          </div>
         </div>
       </main>
-
     </div>
   );
 }

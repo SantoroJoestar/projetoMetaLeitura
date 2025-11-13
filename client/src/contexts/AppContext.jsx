@@ -13,6 +13,7 @@ import { api } from '../services/api.js';
 
 const STORAGE_TOKEN_KEY = 'metaLeitura:token';
 const STORAGE_USER_KEY = 'metaLeitura:user';
+const STORAGE_THEME_KEY = 'metaLeitura:theme';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3333/api/v1';
 const SOCKET_URL =
@@ -73,9 +74,23 @@ export function AppProvider({ children }) {
   const [loading, setLoading] = useState(false);
   const [isInitializing, setIsInitializing] = useState(true);
 
+  const [theme, setTheme] = useState(() =>
+    typeof window === 'undefined' ? 'light' : localStorage.getItem(STORAGE_THEME_KEY) ?? 'light',
+  );
+
   const socketRef = useRef(null);
 
   const isAuthenticated = Boolean(token && currentUser);
+
+  useEffect(() => {
+    const nextTheme = theme === 'dark' ? 'dark' : 'light';
+    if (typeof document !== 'undefined') {
+      document.documentElement.setAttribute('data-theme', nextTheme);
+    }
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(STORAGE_THEME_KEY, nextTheme);
+    }
+  }, [theme]);
 
   const persistToken = useCallback((value) => {
     setToken(value);
@@ -149,6 +164,10 @@ export function AppProvider({ children }) {
     },
     [resetSession],
   );
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
+  }, []);
 
   const persistAuth = useCallback(
     ({ token: sessionToken, user }) => {
@@ -275,6 +294,7 @@ export function AppProvider({ children }) {
         manageInitializing: true,
       },
       token,
+      theme,
     );
   }, [token, currentUser, loadDomainData, clearDomainData]);
 
@@ -916,6 +936,7 @@ export function AppProvider({ children }) {
     () => ({
       isAuthenticated,
       isInitializing,
+      theme,
       token,
       currentUser,
       books,
@@ -941,6 +962,7 @@ export function AppProvider({ children }) {
       moodFilter,
       feedback,
       loading,
+      toggleTheme,
       setFeedback,
       registerUser,
       signIn,
