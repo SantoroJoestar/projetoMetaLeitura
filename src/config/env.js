@@ -9,6 +9,7 @@ export const env = Object.freeze({
     'mongodb+srv://artursantoro0311_db_user:VDxMRk06f4ej9dtD@bancoliteratura.mevzer2.mongodb.net/?appName=bancoliteratura',
   mongoDbName: process.env.MONGODB_DB ?? 'metaLeitura',
   googleBooksApiKey: process.env.GOOGLE_BOOKS_API_KEY ?? null,
+  clientUrl: process.env.CLIENT_URL ?? 'http://localhost:5173',
 });
 
 

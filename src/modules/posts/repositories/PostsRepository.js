@@ -8,6 +8,22 @@ export class PostsRepository extends Repository {
   findByAuthors() {
     throw new Error('Método findByAuthors não foi implementado.');
   }
+
+  findByCommunity() {
+    throw new Error('Método findByCommunity não foi implementado.');
+  }
+
+  addComment() {
+    throw new Error('Método addComment não foi implementado.');
+  }
+
+  removeComment() {
+    throw new Error('Método removeComment não foi implementado.');
+  }
+
+  toggleLike() {
+    throw new Error('Método toggleLike não foi implementado.');
+  }
 }
 
 

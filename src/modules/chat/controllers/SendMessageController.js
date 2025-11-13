@@ -8,12 +8,13 @@ export class SendMessageController extends Controller {
 
   async handle(req, res) {
     const senderId = req.user?.id;
-    const { channelType = 'general', recipientId, content } = req.body;
+    const { channelType = 'general', recipientId, communityId, content } = req.body;
 
     const message = await this.sendMessageService.execute({
       senderId,
       channelType,
       recipientId,
+      communityId,
       content,
     });
 

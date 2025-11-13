@@ -1,65 +1,111 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../contexts/AppContext.jsx';
-import { api } from '../services/api.js';
 
 const chatTabs = [
   { value: 'general', label: 'Chat geral' },
   { value: 'private', label: 'Chat com amigos' },
+  { value: 'community', label: 'Comunidades' },
 ];
 
+function buildMessageKey(message, currentUserId) {
+  if (message.channelType === 'general') return 'general';
+  if (message.channelType === 'private') {
+    return message.senderId === currentUserId ? message.recipientId : message.senderId;
+  }
+  if (message.channelType === 'community') {
+    return message.communityId;
+  }
+  return null;
+}
+
 export function ChatPage() {
-  const { currentUser, friends, users, isInitializing } = useApp();
+  const {
+    currentUser,
+    isInitializing,
+    friends,
+    myCommunities,
+    users,
+    chatMessages,
+    socketConnected,
+    loadChatHistory,
+    sendRealtimeMessage,
+    joinPrivateChat,
+    leavePrivateChat,
+    joinCommunityChat,
+    leaveCommunityChat,
+  } = useApp();
+
   const [activeTab, setActiveTab] = useState('general');
   const [selectedFriendId, setSelectedFriendId] = useState('');
-  const [messages, setMessages] = useState([]);
+  const [selectedCommunityId, setSelectedCommunityId] = useState('');
   const [content, setContent] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [isSending, setIsSending] = useState(false);
 
-  const selectedFriend = useMemo(
-    () => friends.find((friend) => friend.id === selectedFriendId) ?? null,
-    [friends, selectedFriendId],
+  const messagesEndRef = useRef(null);
+
+  const friendsOptions = useMemo(
+    () => friends.sort((a, b) => a.name.localeCompare(b.name)),
+    [friends],
+  );
+
+  const communitiesOptions = useMemo(
+    () =>
+      (myCommunities ?? []).sort((a, b) => a.name.localeCompare(b.name)),
+    [myCommunities],
   );
 
   useEffect(() => {
-    if (activeTab === 'private' && !selectedFriendId && friends.length > 0) {
-      setSelectedFriendId(friends[0].id);
-    }
-  }, [activeTab, friends, selectedFriendId]);
+    if (!currentUser) return;
+    loadChatHistory('general');
+  }, [currentUser, loadChatHistory]);
 
   useEffect(() => {
-    if (isInitializing || !currentUser) return;
-
-    let isMounted = true;
-    const loadMessages = async () => {
-      try {
-        setLoading(true);
-        const data =
-          activeTab === 'general'
-            ? await api.listChatGeneral()
-            : selectedFriendId
-            ? await api.listChatPrivate(selectedFriendId)
-            : [];
-        if (isMounted) {
-          setMessages(data ?? []);
-        }
-      } catch (error) {
-        console.error(error);
-      } finally {
-        if (isMounted) {
-          setLoading(false);
-        }
+    if (activeTab === 'private') {
+      const friendId = selectedFriendId || friendsOptions[0]?.id || '';
+      if (friendId) {
+        setSelectedFriendId(friendId);
+        joinPrivateChat(friendId);
+        loadChatHistory('private', friendId);
+        return () => {
+          leavePrivateChat(friendId);
+        };
       }
-    };
+    }
+    return undefined;
+  }, [
+    activeTab,
+    selectedFriendId,
+    friendsOptions,
+    joinPrivateChat,
+    leavePrivateChat,
+    loadChatHistory,
+  ]);
 
-    loadMessages();
+  useEffect(() => {
+    if (activeTab === 'community') {
+      const communityId = selectedCommunityId || communitiesOptions[0]?.id || '';
+      if (communityId) {
+        setSelectedCommunityId(communityId);
+        joinCommunityChat(communityId);
+        loadChatHistory('community', communityId);
+        return () => {
+          leaveCommunityChat(communityId);
+        };
+      }
+    }
+    return undefined;
+  }, [
+    activeTab,
+    selectedCommunityId,
+    communitiesOptions,
+    joinCommunityChat,
+    leaveCommunityChat,
+    loadChatHistory,
+  ]);
 
-    const interval = setInterval(loadMessages, 8000);
-
-    return () => {
-      isMounted = false;
-      clearInterval(interval);
-    };
-  }, [activeTab, selectedFriendId, isInitializing, currentUser]);
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [chatMessages, activeTab, selectedFriendId, selectedCommunityId]);
 
   if (isInitializing) {
     return null;
@@ -76,55 +122,70 @@ export function ChatPage() {
     );
   }
 
+  const resolveMessages = () => {
+    if (activeTab === 'general') {
+      return chatMessages.general ?? [];
+    }
+    if (activeTab === 'private' && selectedFriendId) {
+      return chatMessages.private[selectedFriendId] ?? [];
+    }
+    if (activeTab === 'community' && selectedCommunityId) {
+      return chatMessages.community[selectedCommunityId] ?? [];
+    }
+    return [];
+  };
+
+  const messages = resolveMessages();
+
+  const selectedFriend = friends.find((friend) => friend.id === selectedFriendId) ?? null;
+  const selectedCommunity =
+    communitiesOptions.find((community) => community.id === selectedCommunityId) ?? null;
+
   const handleSubmit = async (event) => {
     event.preventDefault();
     if (!content.trim()) return;
 
+    const payload = {
+      content,
+      type: activeTab,
+      targetId:
+        activeTab === 'private'
+          ? selectedFriendId
+          : activeTab === 'community'
+          ? selectedCommunityId
+          : null,
+    };
+
     try {
-      if (activeTab === 'general') {
-        await api.sendChatGeneral(content);
-        const data = await api.listChatGeneral();
-        setMessages(data ?? []);
-      } else if (selectedFriendId) {
-        await api.sendChatPrivate(selectedFriendId, content);
-        const data = await api.listChatPrivate(selectedFriendId);
-        setMessages(data ?? []);
-      }
+      setIsSending(true);
+      await sendRealtimeMessage(payload);
       setContent('');
     } catch (error) {
       console.error(error);
+    } finally {
+      setIsSending(false);
     }
   };
 
-  return (
-    <section className="page">
-      <header className="page__header">
-        <h1>Chat</h1>
-        <p>Converse com todos os leitores ou com seus amigos para organizar leituras conjuntas.</p>
-      </header>
-
-      <div className="tabs">
-        {chatTabs.map((tab) => (
-          <button
-            key={tab.value}
-            type="button"
-            onClick={() => setActiveTab(tab.value)}
-            className={activeTab === tab.value ? 'tab tab--active' : 'tab'}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
-      {activeTab === 'private' && (
-        <div className="card">
+  const renderParticipantsSelector = () => {
+    if (activeTab === 'private') {
+      return (
+        <div className="chat-selector">
           <label>
-            Escolha um amigo
-            <select value={selectedFriendId} onChange={(event) => setSelectedFriendId(event.target.value)}>
-              {friends.length === 0 ? (
+            Amigo
+            <select
+              value={selectedFriendId}
+              onChange={async (event) => {
+                const friendId = event.target.value;
+                setSelectedFriendId(friendId);
+                joinPrivateChat(friendId);
+                await loadChatHistory('private', friendId);
+              }}
+            >
+              {friendsOptions.length === 0 ? (
                 <option value="">Adicione amigos para conversar</option>
               ) : (
-                friends.map((friend) => (
+                friendsOptions.map((friend) => (
                   <option key={friend.id} value={friend.id}>
                     {friend.name}
                   </option>
@@ -133,54 +194,143 @@ export function ChatPage() {
             </select>
           </label>
           {selectedFriend && (
-            <p className="chat-hint">
+            <p>
               Conversando com <strong>{selectedFriend.name}</strong>
             </p>
           )}
         </div>
-      )}
+      );
+    }
 
-      <article className="card">
-        <h2>{activeTab === 'general' ? 'Sala geral' : 'Mensagens privadas'}</h2>
+    if (activeTab === 'community') {
+      return (
+        <div className="chat-selector">
+          <label>
+            Comunidade
+            <select
+              value={selectedCommunityId}
+              onChange={async (event) => {
+                const communityId = event.target.value;
+                setSelectedCommunityId(communityId);
+                joinCommunityChat(communityId);
+                await loadChatHistory('community', communityId);
+              }}
+            >
+              {communitiesOptions.length === 0 ? (
+                <option value="">Entre em uma comunidade para conversar</option>
+              ) : (
+                communitiesOptions.map((community) => (
+                  <option key={community.id} value={community.id}>
+                    {community.name}
+                  </option>
+                ))
+              )}
+            </select>
+          </label>
+          {selectedCommunity && (
+            <p>
+              Canal da comunidade <strong>{selectedCommunity.name}</strong>
+            </p>
+          )}
+        </div>
+      );
+    }
 
-        {loading ? (
-          <p>Carregando mensagens...</p>
-        ) : (
-          <ul className="chat">
-            {messages.map((message) => {
-              const author = users.find((user) => user.id === message.senderId);
-              return (
-                <li
-                  key={message.id}
-                  className={
-                    message.senderId === currentUser.id ? 'chat__message chat__message--me' : 'chat__message'
-                  }
-                >
-                  <header>
-                    <strong>{author ? author.name : `@${message.senderId}`}</strong>
-                    <span>
-                      {new Date(message.createdAt ?? Date.now()).toLocaleTimeString('pt-BR', {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </span>
-                  </header>
-                  <p>{message.content}</p>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+    return null;
+  };
+
+  return (
+    <section className="page">
+      <header className="page__header">
+        <h1>Chat em tempo real</h1>
+        <p>
+          Converse com seus amigos, participe do chat geral ou interaja com as comunidades que você
+          acompanha.
+        </p>
+        <span className={`chat-status ${socketConnected ? 'chat-status--online' : 'chat-status--offline'}`}>
+          {socketConnected ? 'Conectado' : 'Reconectando...'}
+        </span>
+      </header>
+
+      <div className="tabs">
+        {chatTabs.map((tab) => (
+          <button
+            key={tab.value}
+            type="button"
+            className={`tab-button ${activeTab === tab.value ? 'tab-button--active' : ''}`}
+            onClick={() => setActiveTab(tab.value)}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {renderParticipantsSelector()}
+
+      <article className="card chat-card">
+        <div className="chat-card__header">
+          <h2>
+            {activeTab === 'general' && 'Chat geral'}
+            {activeTab === 'private' && (selectedFriend ? selectedFriend.name : 'Chat privado')}
+            {activeTab === 'community' && (selectedCommunity ? selectedCommunity.name : 'Comunidades')}
+          </h2>
+          <small>{messages.length} mensagens</small>
+        </div>
+
+        <div className="chat__messages">
+          {messages.length === 0 ? (
+            <p className="chat__empty">Nenhuma mensagem por aqui. Comece a conversa!</p>
+          ) : (
+            <ul className="list">
+              {messages.map((message) => {
+                const author = users.find((user) => user.id === message.senderId);
+                const isMine = message.senderId === currentUser.id;
+                const key = buildMessageKey(message, currentUser.id);
+
+                return (
+                  <li
+                    key={`${message.id}-${key}`}
+                    className={`chat__message ${isMine ? 'chat__message--mine' : ''}`}
+                  >
+                    <div className="chat__message-content">
+                      <header>
+                        <strong>{isMine ? 'Você' : author?.name ?? 'Leitor'}</strong>
+                        <span>{new Date(message.createdAt).toLocaleTimeString('pt-BR')}</span>
+                      </header>
+                      <p>{message.content}</p>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          <div ref={messagesEndRef} />
+        </div>
 
         <form className="chat__form" onSubmit={handleSubmit}>
           <input
             type="text"
-            placeholder="Escreva uma mensagem..."
+            placeholder="Digite sua mensagem..."
             value={content}
             onChange={(event) => setContent(event.target.value)}
+            disabled={
+              isSending ||
+              (activeTab === 'private' && !selectedFriendId) ||
+              (activeTab === 'community' && !selectedCommunityId)
+            }
             required
           />
-          <button type="submit">Enviar</button>
+          <button
+            type="submit"
+            className="button"
+            disabled={
+              isSending ||
+              (activeTab === 'private' && !selectedFriendId) ||
+              (activeTab === 'community' && !selectedCommunityId)
+            }
+          >
+            {isSending ? 'Enviando...' : 'Enviar'}
+          </button>
         </form>
       </article>
     </section>

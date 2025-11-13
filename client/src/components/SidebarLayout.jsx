@@ -10,7 +10,8 @@ const menuItems = [
   { to: '/estatisticas', label: 'Estatísticas' },
   { to: '/conquistas', label: 'Conquistas' },
   { to: '/conquistas/todas', label: 'Todas as conquistas' },
-  { to: '/resenhas', label: 'Resenhas' },
+  { to: '/resenhas', label: 'Publicações' },
+  { to: '/comunidades', label: 'Comunidades' },
   { to: '/chat', label: 'Chat' },
   { to: '/humor', label: 'Como está se sentindo?' },
 ];

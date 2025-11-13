@@ -8,12 +8,13 @@ export class ListMessagesController extends Controller {
 
   async handle(req, res) {
     const userId = req.user?.id;
-    const { channelType = 'general', friendId, limit } = req.query;
+    const { channelType = 'general', friendId, communityId, limit } = req.query;
 
     const messages = await this.listMessagesService.execute({
       userId,
       channelType,
       friendId,
+      communityId,
       limit: limit ? Number(limit) : undefined,
     });
 

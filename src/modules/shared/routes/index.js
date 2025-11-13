@@ -10,6 +10,7 @@ import { friendshipsRouter } from '../../friendships/routes/friendships.routes.j
 import { notificationsRouter } from '../../notifications/routes/notifications.routes.js';
 import { postsRouter } from '../../posts/routes/posts.routes.js';
 import { chatRouter } from '../../chat/routes/chat.routes.js';
+import { communitiesRouter } from '../../communities/routes/communities.routes.js';
 import { authRouter } from '../../auth/routes/auth.routes.js';
 import { ensureAuthenticated } from '../../../core/middlewares/ensureAuthenticated.js';
 
@@ -29,6 +30,7 @@ routes.use('/friends', friendshipsRouter);
 routes.use('/notifications', notificationsRouter);
 routes.use('/posts', postsRouter);
 routes.use('/chat', chatRouter);
+routes.use('/communities', communitiesRouter);
 
 export { routes };
 

@@ -9,6 +9,9 @@ import { MongoNotificationsRepository } from '../../notifications/repositories/m
 import { MongoSharedSessionInvitesRepository } from '../../readingSessions/repositories/mongo/MongoSharedSessionInvitesRepository.js';
 import { MongoPostsRepository } from '../../posts/repositories/mongo/MongoPostsRepository.js';
 import { MongoMessagesRepository } from '../../chat/repositories/mongo/MongoMessagesRepository.js';
+import { MongoCommunitiesRepository } from '../../communities/repositories/mongo/MongoCommunitiesRepository.js';
+import { MongoCommunityMembersRepository } from '../../communities/repositories/mongo/MongoCommunityMembersRepository.js';
+import { MongoBookRatingsRepository } from '../../books/repositories/mongo/MongoBookRatingsRepository.js';
 
 export const repositories = Object.freeze({
   users: new MongoUsersRepository(),
@@ -22,6 +25,9 @@ export const repositories = Object.freeze({
   sharedSessionInvites: new MongoSharedSessionInvitesRepository(),
   posts: new MongoPostsRepository(),
   messages: new MongoMessagesRepository(),
+  communities: new MongoCommunitiesRepository(),
+  communityMembers: new MongoCommunityMembersRepository(),
+  bookRatings: new MongoBookRatingsRepository(),
 });
 
 

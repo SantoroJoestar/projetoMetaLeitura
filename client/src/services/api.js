@@ -75,16 +75,18 @@ export const api = {
     request(`/books/${bookId}`, {
       method: 'DELETE',
     }),
-  searchBooks: async (query) => {
-    const params = new URLSearchParams({ q: query });
-    const response = await request(`/books/search?${params.toString()}`);
-    return response?.results ?? [];
-  },
+  searchBooks: (query) => request(`/books/search-external?q=${encodeURIComponent(query ?? '')}`),
   updateBookProgress: (bookId, page) =>
     request(`/books/${bookId}/progress`, {
       method: 'PATCH',
       body: JSON.stringify({ page }),
     }),
+  rateBook: (bookId, data) =>
+    request(`/books/${bookId}/ratings`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  listBookRatings: (bookId) => request(`/books/${bookId}/ratings`),
   createGoal: (data) =>
     request('/goals', {
       method: 'POST',
@@ -117,11 +119,11 @@ export const api = {
   sendFriendRequest: (friendId) =>
     request('/friends/requests', {
       method: 'POST',
-      body: JSON.stringify({ friendId }),
+      body: JSON.stringify({ receiverId: friendId }),
     }),
   listFriendRequests: () => request('/friends/requests'),
   respondFriendRequest: (requestId, action) =>
-    request(`/friends/requests/${requestId}`, {
+    request(`/friends/requests/${requestId}/respond`, {
       method: 'PATCH',
       body: JSON.stringify({ action }),
     }),
@@ -140,14 +142,79 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(data),
     }),
-  listPosts: (scope) => {
+  listPosts: ({ scope, communityId, limit } = {}) => {
     const params = new URLSearchParams();
-    if (scope) {
-      params.append('scope', scope);
-    }
+    if (scope) params.set('scope', scope);
+    if (communityId) params.set('communityId', communityId);
+    if (limit) params.set('limit', String(limit));
     const query = params.toString();
     return request(query ? `/posts?${query}` : '/posts');
   },
+  togglePostLike: (postId) =>
+    request(`/posts/${postId}/like`, {
+      method: 'POST',
+    }),
+  addPostComment: (postId, data) =>
+    request(`/posts/${postId}/comments`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  removePostComment: (postId, commentId) =>
+    request(`/posts/${postId}/comments/${commentId}`, {
+      method: 'DELETE',
+    }),
+  listMessages: (type = 'general', targetId) => {
+    if (type === 'general') {
+      return request('/chat/general');
+    }
+    if (type === 'private') {
+      return request(`/chat/private/${targetId}`);
+    }
+    if (type === 'community') {
+      return request(`/chat/community/${targetId}`);
+    }
+    return [];
+  },
+  sendMessage: ({ type = 'general', targetId, content }) => {
+    if (type === 'general') {
+      return request('/chat/general', {
+        method: 'POST',
+        body: JSON.stringify({ content }),
+      });
+    }
+    if (type === 'private') {
+      return request(`/chat/private/${targetId}`, {
+        method: 'POST',
+        body: JSON.stringify({ content }),
+      });
+    }
+    if (type === 'community') {
+      return request(`/chat/community/${targetId}`, {
+        method: 'POST',
+        body: JSON.stringify({ content }),
+      });
+    }
+    return Promise.resolve();
+  },
+  listCommunities: (search) => {
+    const query = search ? `?search=${encodeURIComponent(search)}` : '';
+    return request(`/communities${query}`);
+  },
+  listMyCommunities: () => request('/communities/me'),
+  createCommunity: (data) =>
+    request('/communities', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  joinCommunity: (communityId) =>
+    request(`/communities/${communityId}/join`, {
+      method: 'POST',
+    }),
+  leaveCommunity: (communityId) =>
+    request(`/communities/${communityId}/leave`, {
+      method: 'DELETE',
+    }),
+  listCommunityMembers: (communityId) => request(`/communities/${communityId}/members`),
   listSharedSessionInvites: () => request('/reading-sessions/shared/invitations'),
   createSharedSessionInvite: (data) =>
     request('/reading-sessions/shared/invitations', {
@@ -163,18 +230,6 @@ export const api = {
     request(`/reading-sessions/shared/invitations/${inviteId}/complete`, {
       method: 'POST',
       body: JSON.stringify(data),
-    }),
-  listChatGeneral: () => request('/chat/general'),
-  sendChatGeneral: (content) =>
-    request('/chat/general', {
-      method: 'POST',
-      body: JSON.stringify({ content }),
-    }),
-  listChatPrivate: (friendId) => request(`/chat/private/${friendId}`),
-  sendChatPrivate: (friendId, content) =>
-    request(`/chat/private/${friendId}`, {
-      method: 'POST',
-      body: JSON.stringify({ content }),
     }),
 };
 

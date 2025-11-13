@@ -13,6 +13,7 @@ import { StatsPage } from './pages/StatsPage.jsx';
 import { AchievementsPage } from './pages/AchievementsPage.jsx';
 import { AllAchievementsPage } from './pages/AllAchievementsPage.jsx';
 import { SocialFeedPage } from './pages/SocialFeedPage.jsx';
+import { CommunitiesPage } from './pages/CommunitiesPage.jsx';
 import { ChatPage } from './pages/ChatPage.jsx';
 import { MoodPage } from './pages/MoodPage.jsx';
 
@@ -35,6 +36,7 @@ export default function App() {
           <Route path="/conquistas" element={<AchievementsPage />} />
           <Route path="/conquistas/todas" element={<AllAchievementsPage />} />
           <Route path="/resenhas" element={<SocialFeedPage />} />
+          <Route path="/comunidades" element={<CommunitiesPage />} />
           <Route path="/chat" element={<ChatPage />} />
           <Route path="/humor" element={<MoodPage />} />
         </Route>

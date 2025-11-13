@@ -43,6 +43,13 @@ export class MongoUsersRepository extends UsersRepository {
     return users.map((user) => ({ ...user, id: user._id }));
   }
 
+  async findManyByIds(ids) {
+    if (!ids?.length) return [];
+
+    const users = await UserModel.find({ _id: { $in: ids } }).lean();
+    return users.map((user) => ({ ...user, id: user._id }));
+  }
+
   async update(id, payload) {
     const updated = await UserModel.findByIdAndUpdate(
       id,

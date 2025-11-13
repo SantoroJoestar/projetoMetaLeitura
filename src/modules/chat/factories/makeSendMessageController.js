@@ -7,6 +7,8 @@ export function makeSendMessageController() {
     repositories.messages,
     repositories.users,
     repositories.friendships,
+    repositories.communities,
+    repositories.communityMembers,
   );
   return new SendMessageController(service);
 }

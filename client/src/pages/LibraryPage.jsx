@@ -19,6 +19,7 @@ export function LibraryPage() {
     updateBook,
     deleteBook,
     updateBookProgress,
+    rateBook,
     isInitializing,
     setFeedback,
   } = useApp();
@@ -362,6 +363,9 @@ export function LibraryPage() {
                         {book.currentPage} / {book.totalPages} páginas — {progress}% •{' '}
                         {book.genre || 'sem gênero'} • {book.language?.toUpperCase() ?? 'PT-BR'}
                       </small>
+                      <small>
+                        Nota média: {Number(book.averageRating ?? 0).toFixed(1)} ({book.ratingsCount ?? 0})
+                      </small>
                     </div>
                     <div className="list__actions">
                       <button type="button" onClick={() => handleUpdateProgress(book)}>
@@ -372,6 +376,21 @@ export function LibraryPage() {
                       </button>
                       <button type="button" onClick={() => handleDelete(book.id)}>
                         Excluir
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const value = window.prompt('Qual sua nota para este livro? (0 a 5)', '4.5');
+                          if (value === null) return;
+                          const numeric = Number(value);
+                          if (!Number.isFinite(numeric) || numeric < 0 || numeric > 5) {
+                            setFeedback('Informe uma nota entre 0 e 5.');
+                            return;
+                          }
+                          await rateBook(book.id, { rating: numeric });
+                        }}
+                      >
+                        Avaliar livro
                       </button>
                     </div>
                   </li>

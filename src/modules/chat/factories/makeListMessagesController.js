@@ -7,6 +7,8 @@ export function makeListMessagesController() {
     repositories.messages,
     repositories.users,
     repositories.friendships,
+    repositories.communities,
+    repositories.communityMembers,
   );
   return new ListMessagesController(service);
 }

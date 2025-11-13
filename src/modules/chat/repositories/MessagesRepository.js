@@ -8,6 +8,10 @@ export class MessagesRepository extends Repository {
   findPrivateConversation() {
     throw new Error('Método findPrivateConversation não foi implementado.');
   }
+
+  findByCommunity() {
+    throw new Error('Método findByCommunity não foi implementado.');
+  }
 }
 
 

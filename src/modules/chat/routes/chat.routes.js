@@ -23,6 +23,23 @@ chatRouter.get(
   ),
 );
 
+chatRouter.get(
+  '/community/:communityId',
+  asyncHandler((req, res) =>
+    listMessagesController.handle(
+      {
+        ...req,
+        query: {
+          ...req.query,
+          channelType: 'community',
+          communityId: req.params.communityId,
+        },
+      },
+      res,
+    ),
+  ),
+);
+
 chatRouter.post(
   '/general',
   asyncHandler((req, res) =>
@@ -43,6 +60,23 @@ chatRouter.post(
           ...req.body,
           channelType: 'private',
           recipientId: req.params.friendId,
+        },
+      },
+      res,
+    ),
+  ),
+);
+
+chatRouter.post(
+  '/community/:communityId',
+  asyncHandler((req, res) =>
+    sendMessageController.handle(
+      {
+        ...req,
+        body: {
+          ...req.body,
+          channelType: 'community',
+          communityId: req.params.communityId,
         },
       },
       res,

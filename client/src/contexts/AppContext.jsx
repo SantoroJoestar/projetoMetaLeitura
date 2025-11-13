@@ -4,27 +4,42 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import PropTypes from 'prop-types';
+import { io } from 'socket.io-client';
 import { api } from '../services/api.js';
 
 const STORAGE_TOKEN_KEY = 'metaLeitura:token';
 const STORAGE_USER_KEY = 'metaLeitura:user';
 
+const API_BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3333/api/v1';
+const SOCKET_URL =
+  import.meta.env.VITE_SOCKET_URL ??
+  (() => {
+    const [origin] = API_BASE_URL.split('/api');
+    return origin || 'http://localhost:3333';
+  })();
+
 const AppContext = createContext(null);
+
+function resolveStoredJSON(key) {
+  if (typeof window === 'undefined') return null;
+  const raw = localStorage.getItem(key);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
 
 export function AppProvider({ children }) {
   const [token, setToken] = useState(() =>
     typeof window === 'undefined' ? null : localStorage.getItem(STORAGE_TOKEN_KEY),
   );
-  const [currentUser, setCurrentUser] = useState(() => {
-    if (typeof window === 'undefined') {
-      return null;
-    }
-    const stored = localStorage.getItem(STORAGE_USER_KEY);
-    return stored ? JSON.parse(stored) : null;
-  });
+  const [currentUser, setCurrentUser] = useState(() => resolveStoredJSON(STORAGE_USER_KEY));
 
   const [books, setBooks] = useState([]);
   const [goals, setGoals] = useState([]);
@@ -39,33 +54,60 @@ export function AppProvider({ children }) {
   const [users, setUsers] = useState([]);
   const [recommendations, setRecommendations] = useState([]);
 
+  const [communities, setCommunities] = useState([]);
+  const [myCommunities, setMyCommunities] = useState([]);
+  const [communityMembers, setCommunityMembers] = useState({});
+
+  const [posts, setPosts] = useState([]);
+  const [communityPosts, setCommunityPosts] = useState({});
+
+  const [chatMessages, setChatMessages] = useState({
+    general: [],
+    private: {},
+    community: {},
+  });
+  const [socketConnected, setSocketConnected] = useState(false);
+
   const [moodFilter, setMoodFilter] = useState('');
   const [feedback, setFeedback] = useState(null);
   const [loading, setLoading] = useState(false);
   const [isInitializing, setIsInitializing] = useState(true);
 
+  const socketRef = useRef(null);
+
   const isAuthenticated = Boolean(token && currentUser);
 
-  const setTokenState = useCallback((value) => {
+  const persistToken = useCallback((value) => {
     setToken(value);
-    if (typeof window !== 'undefined') {
-      if (value) {
-        localStorage.setItem(STORAGE_TOKEN_KEY, value);
-      } else {
-        localStorage.removeItem(STORAGE_TOKEN_KEY);
-      }
+    if (typeof window === 'undefined') return;
+    if (value) {
+      localStorage.setItem(STORAGE_TOKEN_KEY, value);
+    } else {
+      localStorage.removeItem(STORAGE_TOKEN_KEY);
     }
   }, []);
 
-  const setUserState = useCallback((value) => {
+  const persistUser = useCallback((value) => {
     setCurrentUser(value);
-    if (typeof window !== 'undefined') {
-      if (value) {
-        localStorage.setItem(STORAGE_USER_KEY, JSON.stringify(value));
-      } else {
-        localStorage.removeItem(STORAGE_USER_KEY);
-      }
+    if (typeof window === 'undefined') return;
+    if (value) {
+      localStorage.setItem(STORAGE_USER_KEY, JSON.stringify(value));
+    } else {
+      localStorage.removeItem(STORAGE_USER_KEY);
     }
+  }, []);
+
+  const disconnectSocket = useCallback(() => {
+    if (socketRef.current) {
+      socketRef.current.disconnect();
+      socketRef.current = null;
+    }
+    setSocketConnected(false);
+    setChatMessages({
+      general: [],
+      private: {},
+      community: {},
+    });
   }, []);
 
   const clearDomainData = useCallback(() => {
@@ -81,14 +123,20 @@ export function AppProvider({ children }) {
     setSharedSessionInvites([]);
     setUsers([]);
     setRecommendations([]);
+    setCommunities([]);
+    setMyCommunities([]);
+    setCommunityMembers({});
+    setPosts([]);
+    setCommunityPosts({});
     setMoodFilter('');
-  }, []);
+    disconnectSocket();
+  }, [disconnectSocket]);
 
   const resetSession = useCallback(() => {
-    setTokenState(null);
-    setUserState(null);
+    persistToken(null);
+    persistUser(null);
     clearDomainData();
-  }, [setTokenState, setUserState, clearDomainData]);
+  }, [persistToken, persistUser, clearDomainData]);
 
   const handleError = useCallback(
     (error) => {
@@ -97,7 +145,6 @@ export function AppProvider({ children }) {
         setFeedback('Sessão expirada. Faça login novamente.');
         return;
       }
-
       setFeedback(error?.message ?? 'Ops! Algo deu errado.');
     },
     [resetSession],
@@ -105,19 +152,34 @@ export function AppProvider({ children }) {
 
   const persistAuth = useCallback(
     ({ token: sessionToken, user }) => {
-      setTokenState(sessionToken);
-      setUserState(user);
+      persistToken(sessionToken);
+      persistUser(user);
     },
-    [setTokenState, setUserState],
+    [persistToken, persistUser],
   );
+
+  const loadFeedPosts = useCallback(async () => {
+    try {
+      const feed = await api.listPosts({ scope: 'friends' });
+      setPosts(feed ?? []);
+    } catch (error) {
+      handleError(error);
+    }
+  }, [handleError]);
+
+  const loadCommunities = useCallback(async () => {
+    try {
+      const [discover, mine] = await Promise.all([api.listCommunities(), api.listMyCommunities()]);
+      setCommunities(discover ?? []);
+      setMyCommunities(mine ?? []);
+    } catch (error) {
+      handleError(error);
+    }
+  }, [handleError]);
 
   const loadDomainData = useCallback(
     async (
-      {
-        withProfile = false,
-        withRecommendations = true,
-        manageInitializing = false,
-      } = {},
+      { withProfile = false, withRecommendations = true, manageInitializing = false } = {},
       authToken = token,
     ) => {
       if (!authToken) {
@@ -162,20 +224,22 @@ export function AppProvider({ children }) {
         ]);
 
         if (profile) {
-          setUserState(profile);
+          persistUser(profile);
         }
 
-        setBadges(badgesData);
-        setBooks(booksData);
-        setGoals(goalsData);
-        setSessions(sessionsData);
-        setUnlockedBadges(unlockedBadgesData);
-        setFriends(friendsData);
-        setRanking(rankingData);
-        setUsers(usersData);
+        setBadges(badgesData ?? []);
+        setBooks(booksData ?? []);
+        setGoals(goalsData ?? []);
+        setSessions(sessionsData ?? []);
+        setUnlockedBadges(unlockedBadgesData ?? []);
+        setFriends(friendsData ?? []);
+        setRanking(rankingData ?? []);
+        setUsers(usersData ?? []);
         setFriendRequests(friendRequestsData ?? { incoming: [], outgoing: [] });
         setNotifications(notificationsData ?? []);
         setSharedSessionInvites(sharedSessionInvitesData ?? []);
+
+        await Promise.all([loadFeedPosts(), loadCommunities()]);
 
         if (withRecommendations) {
           const response = await api.getRecommendations(moodFilter);
@@ -190,7 +254,7 @@ export function AppProvider({ children }) {
         }
       }
     },
-    [token, moodFilter, handleError, setUserState],
+    [token, moodFilter, handleError, persistUser, loadFeedPosts, loadCommunities],
   );
 
   const unreadNotifications = useMemo(
@@ -213,6 +277,70 @@ export function AppProvider({ children }) {
       token,
     );
   }, [token, currentUser, loadDomainData, clearDomainData]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !currentUser) {
+      disconnectSocket();
+      return;
+    }
+
+    const socket = io(SOCKET_URL, {
+      auth: { userId: currentUser.id },
+      transports: ['websocket'],
+    });
+
+    socketRef.current = socket;
+
+    socket.on('connect', () => {
+      setSocketConnected(true);
+      socket.emit('chat:join_general');
+    });
+
+    socket.on('disconnect', () => {
+      setSocketConnected(false);
+    });
+
+    socket.on('chat:message', (message) => {
+      setChatMessages((prev) => {
+        if (message.channelType === 'general') {
+          return {
+            ...prev,
+            general: [...prev.general, message],
+          };
+        }
+        if (message.channelType === 'private') {
+          const key = message.senderId === currentUser.id ? message.recipientId : message.senderId;
+          const previous = prev.private[key] ?? [];
+          return {
+            ...prev,
+            private: {
+              ...prev.private,
+              [key]: [...previous, message],
+            },
+          };
+        }
+        if (message.channelType === 'community') {
+          const previous = prev.community[message.communityId] ?? [];
+          return {
+            ...prev,
+            community: {
+              ...prev.community,
+              [message.communityId]: [...previous, message],
+            },
+          };
+        }
+        return prev;
+      });
+    });
+
+    return () => {
+      socket.off('connect');
+      socket.off('disconnect');
+      socket.off('chat:message');
+      socket.disconnect();
+      socketRef.current = null;
+    };
+  }, [isAuthenticated, currentUser, disconnectSocket]);
 
   const signOut = useCallback(() => {
     resetSession();
@@ -258,11 +386,7 @@ export function AppProvider({ children }) {
   const changeMood = useCallback(
     async (mood) => {
       setMoodFilter(mood);
-
-      if (!token) {
-        return;
-      }
-
+      if (!token) return;
       try {
         const response = await api.getRecommendations(mood);
         setRecommendations(response?.recommendations ?? []);
@@ -319,6 +443,35 @@ export function AppProvider({ children }) {
       }
     },
     [loadDomainData, token, handleError],
+  );
+
+  const rateBook = useCallback(
+    async (bookId, data) => {
+      try {
+        setLoading(true);
+        await api.rateBook(bookId, data);
+        await loadDomainData({ withProfile: false, withRecommendations: false }, token);
+        setFeedback('Avaliação registrada!');
+      } catch (error) {
+        handleError(error);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [loadDomainData, token, handleError],
+  );
+
+  const listBookRatings = useCallback(
+    async (bookId) => {
+      try {
+        const ratings = await api.listBookRatings(bookId);
+        return ratings ?? [];
+      } catch (error) {
+        handleError(error);
+        return [];
+      }
+    },
+    [handleError],
   );
 
   const createGoal = useCallback(
@@ -389,16 +542,9 @@ export function AppProvider({ children }) {
     async (friendId) => {
       try {
         setLoading(true);
-        const response = await api.sendFriendRequest(friendId);
-
-        if (response?.status === 'already_requested' && response.requestId) {
-          await api.respondFriendRequest(response.requestId, 'accept');
-          setFeedback('Convite cruzado aceito automaticamente. Agora vocês são amigos!');
-        } else {
-          setFeedback('Convite de amizade enviado!');
-        }
-
+        await api.sendFriendRequest(friendId);
         await loadDomainData({ withProfile: false, withRecommendations: false }, token);
+        setFeedback('Convite de amizade enviado!');
       } catch (error) {
         handleError(error);
       } finally {
@@ -414,7 +560,7 @@ export function AppProvider({ children }) {
         setLoading(true);
         await api.respondFriendRequest(requestId, action);
         await loadDomainData({ withProfile: false, withRecommendations: false }, token);
-        setFeedback(action === 'accept' ? 'Convite aceito! Amizade criada.' : 'Convite recusado.');
+        setFeedback(action === 'accept' ? 'Convite aceito!' : 'Convite recusado.');
       } catch (error) {
         handleError(error);
       } finally {
@@ -450,13 +596,13 @@ export function AppProvider({ children }) {
   }, [handleError]);
 
   const markNotificationRead = useCallback(
-    async (notificationId, read = true) => {
+    async (notificationId) => {
       try {
-        await api.markNotificationRead(notificationId, read);
+        await api.markNotificationRead(notificationId, true);
         setNotifications((prev) =>
           prev.map((notification) =>
             notification.id === notificationId
-              ? { ...notification, readAt: read ? new Date().toISOString() : null }
+              ? { ...notification, readAt: new Date().toISOString() }
               : notification,
           ),
         );
@@ -545,6 +691,227 @@ export function AppProvider({ children }) {
     [refreshSharedSessionInvites, loadDomainData, token, handleError],
   );
 
+  const listPosts = useCallback(
+    async ({ scope = 'friends', communityId, limit } = {}) => {
+      try {
+        const response = await api.listPosts({ scope, communityId, limit });
+        if (scope === 'friends') {
+          setPosts(response ?? []);
+        } else if (scope === 'community' && communityId) {
+          setCommunityPosts((prev) => ({
+            ...prev,
+            [communityId]: response ?? [],
+          }));
+        }
+        return response ?? [];
+      } catch (error) {
+        handleError(error);
+        return [];
+      }
+    },
+    [handleError],
+  );
+
+  const createPost = useCallback(
+    async (payload) => {
+      try {
+        setLoading(true);
+        await api.createPost(payload);
+        setFeedback('Publicação criada!');
+        if (payload?.communityId) {
+          await listPosts({ scope: 'community', communityId: payload.communityId });
+        } else {
+          await listPosts({ scope: 'friends' });
+        }
+      } catch (error) {
+        handleError(error);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [listPosts, handleError],
+  );
+
+  const togglePostLike = useCallback(
+    async (postId, { scope = 'friends', communityId } = {}) => {
+      try {
+        await api.togglePostLike(postId);
+        await listPosts({ scope, communityId });
+      } catch (error) {
+        handleError(error);
+      }
+    },
+    [listPosts, handleError],
+  );
+
+  const addPostComment = useCallback(
+    async (postId, data, { scope = 'friends', communityId } = {}) => {
+      try {
+        await api.addPostComment(postId, data);
+        await listPosts({ scope, communityId });
+      } catch (error) {
+        handleError(error);
+      }
+    },
+    [listPosts, handleError],
+  );
+
+  const removePostComment = useCallback(
+    async (postId, commentId, { scope = 'friends', communityId } = {}) => {
+      try {
+        await api.removePostComment(postId, commentId);
+        await listPosts({ scope, communityId });
+      } catch (error) {
+        handleError(error);
+      }
+    },
+    [listPosts, handleError],
+  );
+
+  const createCommunity = useCallback(
+    async (payload) => {
+      try {
+        setLoading(true);
+        await api.createCommunity(payload);
+        await loadCommunities();
+        setFeedback('Comunidade criada!');
+      } catch (error) {
+        handleError(error);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [loadCommunities, handleError],
+  );
+
+  const joinCommunity = useCallback(
+    async (communityId) => {
+      try {
+        setLoading(true);
+        await api.joinCommunity(communityId);
+        await loadCommunities();
+        setFeedback('Entrada na comunidade realizada!');
+      } catch (error) {
+        handleError(error);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [loadCommunities, handleError],
+  );
+
+  const leaveCommunity = useCallback(
+    async (communityId) => {
+      try {
+        setLoading(true);
+        await api.leaveCommunity(communityId);
+        await loadCommunities();
+        setFeedback('Você saiu da comunidade.');
+      } catch (error) {
+        handleError(error);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [loadCommunities, handleError],
+  );
+
+  const refreshCommunityMembers = useCallback(
+    async (communityId) => {
+      try {
+        const members = await api.listCommunityMembers(communityId);
+        setCommunityMembers((prev) => ({
+          ...prev,
+          [communityId]: members ?? [],
+        }));
+        return members ?? [];
+      } catch (error) {
+        handleError(error);
+        return [];
+      }
+    },
+    [handleError],
+  );
+
+  const loadChatHistory = useCallback(
+    async (type = 'general', targetId = null) => {
+      try {
+        const messages = await api.listMessages(type, targetId);
+        setChatMessages((prev) => {
+          if (type === 'general') {
+            return { ...prev, general: messages ?? [] };
+          }
+          if (type === 'private') {
+            return {
+              ...prev,
+              private: {
+                ...prev.private,
+                [targetId]: messages ?? [],
+              },
+            };
+          }
+          if (type === 'community') {
+            return {
+              ...prev,
+              community: {
+                ...prev.community,
+                [targetId]: messages ?? [],
+              },
+            };
+          }
+          return prev;
+        });
+        return messages ?? [];
+      } catch (error) {
+        handleError(error);
+        return [];
+      }
+    },
+    [handleError],
+  );
+
+  const joinPrivateChat = useCallback((friendId) => {
+    socketRef.current?.emit('chat:join_private', { friendId });
+  }, []);
+
+  const leavePrivateChat = useCallback((friendId) => {
+    socketRef.current?.emit('chat:leave_private', { friendId });
+  }, []);
+
+  const joinCommunityChat = useCallback((communityId) => {
+    socketRef.current?.emit('chat:join_community', { communityId });
+  }, []);
+
+  const leaveCommunityChat = useCallback((communityId) => {
+    socketRef.current?.emit('chat:leave_community', { communityId });
+  }, []);
+
+  const sendRealtimeMessage = useCallback(
+    ({ content, type = 'general', targetId = null }) =>
+      new Promise((resolve, reject) => {
+        if (!socketRef.current) {
+          reject(new Error('Conexão com o chat não está ativa.'));
+          return;
+        }
+
+        const payload = {
+          content,
+          channelType: type,
+          recipientId: type === 'private' ? targetId : undefined,
+          communityId: type === 'community' ? targetId : undefined,
+        };
+
+        socketRef.current.emit('chat:send', payload, (response) => {
+          if (response?.status === 'ok') {
+            resolve(response.message);
+          } else {
+            reject(new Error(response?.message ?? 'Não foi possível enviar a mensagem.'));
+          }
+        });
+      }),
+    [],
+  );
+
   const value = useMemo(
     () => ({
       isAuthenticated,
@@ -564,6 +931,13 @@ export function AppProvider({ children }) {
       sharedSessionInvites,
       users,
       recommendations,
+      communities,
+      myCommunities,
+      communityMembers,
+      posts,
+      communityPosts,
+      chatMessages,
+      socketConnected,
       moodFilter,
       feedback,
       loading,
@@ -574,6 +948,8 @@ export function AppProvider({ children }) {
       createBook,
       updateBook,
       deleteBook,
+      rateBook,
+      listBookRatings,
       createGoal,
       registerSession,
       updateBookProgress,
@@ -581,14 +957,29 @@ export function AppProvider({ children }) {
       changeMood,
       addFriend,
       removeFriend,
+      respondFriendRequest,
       refreshNotifications,
       markNotificationRead,
       markAllNotificationsRead,
-      respondFriendRequest,
       createSharedSessionInvite,
       respondSharedSessionInvite,
       completeSharedSession,
       refreshSharedSessionInvites,
+      createPost,
+      listPosts,
+      togglePostLike,
+      addPostComment,
+      removePostComment,
+      createCommunity,
+      joinCommunity,
+      leaveCommunity,
+      refreshCommunityMembers,
+      loadChatHistory,
+      joinPrivateChat,
+      leavePrivateChat,
+      joinCommunityChat,
+      leaveCommunityChat,
+      sendRealtimeMessage,
       refreshUserData: () => loadDomainData({ withProfile: true }, token),
     }),
     [
@@ -609,6 +1000,13 @@ export function AppProvider({ children }) {
       sharedSessionInvites,
       users,
       recommendations,
+      communities,
+      myCommunities,
+      communityMembers,
+      posts,
+      communityPosts,
+      chatMessages,
+      socketConnected,
       moodFilter,
       feedback,
       loading,
@@ -618,6 +1016,8 @@ export function AppProvider({ children }) {
       createBook,
       updateBook,
       deleteBook,
+      rateBook,
+      listBookRatings,
       createGoal,
       registerSession,
       updateBookProgress,
@@ -625,15 +1025,31 @@ export function AppProvider({ children }) {
       changeMood,
       addFriend,
       removeFriend,
+      respondFriendRequest,
       refreshNotifications,
       markNotificationRead,
       markAllNotificationsRead,
-      respondFriendRequest,
       createSharedSessionInvite,
       respondSharedSessionInvite,
       completeSharedSession,
       refreshSharedSessionInvites,
+      createPost,
+      listPosts,
+      togglePostLike,
+      addPostComment,
+      removePostComment,
+      createCommunity,
+      joinCommunity,
+      leaveCommunity,
+      refreshCommunityMembers,
+      loadChatHistory,
+      joinPrivateChat,
+      leavePrivateChat,
+      joinCommunityChat,
+      leaveCommunityChat,
+      sendRealtimeMessage,
       loadDomainData,
+      setFeedback,
     ],
   );
 
@@ -653,5 +1069,3 @@ export function useApp() {
 
   return context;
 }
-
-

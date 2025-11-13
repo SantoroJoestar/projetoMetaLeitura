@@ -7,6 +7,8 @@ export function makeListPostsController() {
     repositories.posts,
     repositories.users,
     repositories.friendships,
+    repositories.communities,
+    repositories.communityMembers,
   );
   return new ListPostsController(service);
 }

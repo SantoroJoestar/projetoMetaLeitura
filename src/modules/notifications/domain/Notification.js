@@ -4,11 +4,18 @@ import { DomainError } from '../../../core/errors/DomainError.js';
 export const NotificationType = Object.freeze({
   FRIEND_REQUEST: 'friend_request',
   FRIEND_REQUEST_ACCEPTED: 'friend_request_accepted',
-  ACHIEVEMENT_UNLOCKED: 'achievement_unlocked',
+  FRIEND_REQUEST_DECLINED: 'friend_request_declined',
+  BADGE_UNLOCKED: 'badge_unlocked',
   BOOK_ADDED: 'book_added',
-  REMINDER: 'reminder',
+  READING_REMINDER: 'reading_reminder',
   SHARED_SESSION_INVITE: 'shared_session_invite',
+  SHARED_SESSION_ACCEPTED: 'shared_session_accepted',
+  SHARED_SESSION_DECLINED: 'shared_session_declined',
+  SHARED_SESSION_COMPLETED: 'shared_session_completed',
   POST_FROM_FRIEND: 'post_from_friend',
+  COMMUNITY_NEW_POST: 'community_new_post',
+  POST_COMMENT: 'post_comment',
+  POST_LIKE: 'post_like',
   GENERAL: 'general',
 });
 

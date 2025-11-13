@@ -8,7 +8,7 @@ export class ListPostsController extends Controller {
 
   async handle(req, res) {
     const userId = req.user?.id;
-    const { scope = 'friends', limit } = req.query;
+    const { scope = 'friends', limit, communityId } = req.query;
 
     const parsedLimit = limit ? Number(limit) : undefined;
 
@@ -16,6 +16,7 @@ export class ListPostsController extends Controller {
       userId,
       scope,
       limit: parsedLimit,
+      communityId,
     });
 
     return res.status(200).json(posts);

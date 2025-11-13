@@ -4,6 +4,7 @@ import { DomainError } from '../../../core/errors/DomainError.js';
 export const ChatChannelType = Object.freeze({
   GENERAL: 'general',
   PRIVATE: 'private',
+  COMMUNITY: 'community',
 });
 
 export class Message extends BaseEntity {
@@ -12,6 +13,7 @@ export class Message extends BaseEntity {
     senderId,
     channelType = ChatChannelType.GENERAL,
     recipientId = null,
+    communityId = null,
     content,
     createdAt,
     updatedAt,
@@ -34,9 +36,14 @@ export class Message extends BaseEntity {
       throw new DomainError('Mensagens privadas precisam de destinatário.');
     }
 
+    if (channelType === ChatChannelType.COMMUNITY && !communityId) {
+      throw new DomainError('Mensagens de comunidade precisam de uma comunidade válida.');
+    }
+
     this.senderId = senderId;
     this.channelType = channelType;
     this.recipientId = recipientId;
+    this.communityId = communityId;
     this.content = content.trim();
   }
 }

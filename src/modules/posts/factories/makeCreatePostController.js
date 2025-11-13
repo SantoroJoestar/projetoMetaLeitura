@@ -7,6 +7,10 @@ export function makeCreatePostController() {
     repositories.posts,
     repositories.users,
     repositories.friendships,
+    repositories.communities,
+    repositories.communityMembers,
+    repositories.books,
+    repositories.bookRatings,
   );
   return new CreatePostController(service);
 }
