@@ -8,26 +8,27 @@ export function AllAchievementsPage() {
   }
 
   return (
-    <section className="page">
-      <section className="page-hero page-hero--soft">
-        <div className="page-hero__meta">
-          <span className="chip">Catálogo completo</span>
-          <h1 className="page-hero__title">Todas as conquistas</h1>
-          <p className="page-hero__subtitle">
-            Conheça cada emoji disponível, seus critérios de desbloqueio e quantos pontos adicionam ao seu perfil.
-          </p>
-        </div>
-      </section>
-
-      <div className="page-stack">
-        <section className="page-section">
-          <div className="section-heading">
+    <section className="home-dashboard achievements-dashboard">
+      <div className="home-dashboard__main">
+        <section className="home-card home-card--hero">
+          <header className="home-card__header">
             <div>
-              <h2>Lista de badges</h2>
-              <p>Role pela lista e descubra quais conquistas deseja desbloquear em seguida.</p>
+              <h2>Todas as conquistas</h2>
+              <p>
+                Conheça cada emoji disponível, seus critérios de desbloqueio e quantos pontos adicionam ao seu perfil.
+              </p>
+            </div>
+          </header>
+        </section>
+
+        <section className="home-card">
+          <header className="home-card__header">
+            <div>
+              <h3>Lista de badges</h3>
+              <small>Role e descubra quais conquistas deseja desbloquear em seguida</small>
             </div>
             <span className="chip chip--ghost">{badges.length} conquistas disponíveis</span>
-          </div>
+          </header>
 
           <ul className="badge-list">
             {badges.map((badge) => (

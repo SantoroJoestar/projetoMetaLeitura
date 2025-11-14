@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../contexts/AppContext.jsx';
 import { readingMoodOptions } from '../constants/options.js';
 
@@ -46,6 +46,7 @@ export function SessionsPage() {
   const [timerSeconds, setTimerSeconds] = useState(0);
   const [isTimerRunning, setIsTimerRunning] = useState(false);
   const [sharedForm, setSharedForm] = useState(initialSharedInviteForm);
+  const sharedSessionRemindersRef = useRef(new Map());
 
   useEffect(() => {
     if (!isTimerRunning) {
@@ -59,41 +60,39 @@ export function SessionsPage() {
     return () => clearInterval(interval);
   }, [isTimerRunning]);
 
+  const orderedSessions = useMemo(() => {
+    return [...sessions].sort((a, b) => {
+      const dateA = new Date(a.startedAt ?? a.createdAt ?? 0).getTime();
+      const dateB = new Date(b.startedAt ?? b.createdAt ?? 0).getTime();
+      return dateB - dateA;
+    });
+  }, [sessions]);
+
   const sessionStats = useMemo(() => {
     const totalSessions = sessions.length;
-    const totalMinutes = sessions.reduce(
-      (sum, session) => sum + Number(session.durationMinutes ?? 0),
-      0,
-    );
-    const totalPages = sessions.reduce(
-      (sum, session) => sum + Number(session.pagesRead ?? 0),
-      0,
-    );
-    const averagePace = totalMinutes
-      ? `${Math.round((totalPages / totalMinutes) * 10) / 10} pág/min`
-      : '—';
-
-    const pendingInvites = sharedSessionInvites.filter((invite) => invite.status === 'pending');
+    const totalMinutes = sessions.reduce((sum, session) => sum + Number(session.durationMinutes ?? 0), 0);
+    const totalPages = sessions.reduce((sum, session) => sum + Number(session.pagesRead ?? 0), 0);
+    const averagePace =
+      totalSessions > 0
+        ? `${(totalPages / Math.max(totalMinutes, 1)).toFixed(1)} páginas/min`
+        : 'N/A';
+    const pendingInvites = sharedSessionInvites.filter((invite) => invite.status === 'pending').length;
     const upcomingInvite = sharedSessionInvites
-      .filter((invite) => invite.scheduledAt && invite.status === 'accepted')
-      .sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime())[0] ?? null;
+      .filter((invite) => invite.status === 'accepted' && new Date(invite.scheduledAt) > new Date())
+      .sort((a, b) => new Date(a.scheduledAt) - new Date(b.scheduledAt))[0];
 
-    const favouriteMood = (() => {
-      if (!sessions.length) return null;
-      const count = sessions.reduce((acc, session) => {
-        const key = session.mood ?? 'equilibrado';
-        acc[key] = (acc[key] ?? 0) + 1;
-        return acc;
-      }, {});
-      return Object.entries(count).sort(([, a], [, b]) => b - a)[0]?.[0] ?? null;
-    })();
+    const moodCounts = sessions.reduce((acc, session) => {
+      acc[session.mood] = (acc[session.mood] ?? 0) + 1;
+      return acc;
+    }, {});
+    const favouriteMood = Object.keys(moodCounts).sort((a, b) => moodCounts[b] - moodCounts[a])[0];
 
     return {
       totalSessions,
       totalMinutes,
       totalPages,
       averagePace,
-      pendingInvites: pendingInvites.length,
+      pendingInvites,
       upcomingInvite,
       favouriteMood,
     };
@@ -105,11 +104,12 @@ export function SessionsPage() {
 
   if (!currentUser) {
     return (
-      <section className="page">
-        <header className="page__header">
-          <h1>Sessões de leitura</h1>
-        </header>
-        <p>Carregando informações do leitor...</p>
+      <section className="home-dashboard sessions-dashboard">
+        <div className="home-dashboard__main">
+          <section className="home-card">
+            <h2>Carregando informações...</h2>
+          </section>
+        </div>
       </section>
     );
   }
@@ -122,10 +122,19 @@ export function SessionsPage() {
   const handleSubmit = async (event) => {
     event.preventDefault();
 
+    const durationFromTimer = timerSeconds > 0 ? Math.max(1, Math.round(timerSeconds / 60)) : 0;
+    const durationInput = form.durationMinutes ? Number(form.durationMinutes) : 0;
+    const durationMinutes = durationInput > 0 ? durationInput : durationFromTimer;
+
+    if (!durationMinutes) {
+      setFeedback('Informe os minutos lidos ou utilize o cronômetro antes de registrar.');
+      return;
+    }
+
     await registerSession({
       bookId: form.bookId,
-      durationMinutes: Number(form.durationMinutes),
-      pagesRead: Number(form.pagesRead),
+      durationMinutes,
+      pagesRead: Number(form.pagesRead) || 0,
       mood: form.mood,
       notes: form.notes,
       pageAfterSession: form.pageAfterSession ? Number(form.pageAfterSession) : undefined,
@@ -182,94 +191,152 @@ export function SessionsPage() {
     await respondSharedSessionInvite(inviteId, action);
   };
 
-  const handleCompleteInvite = async (invite) => {
-    const pages = Number(
-      window.prompt(
-        'Quantas páginas foram lidas nesta sessão conjunta?',
-        String(Math.round(invite.durationMinutes / 2)),
-      ),
-    );
+  const handleCompleteInvite = useCallback(
+    async (invite) => {
+      const pages = Number(
+        window.prompt(
+          'Quantas páginas foram lidas nesta sessão conjunta?',
+          String(Math.round(invite.durationMinutes / 2)),
+        ),
+      );
 
-    if (Number.isNaN(pages)) {
-      return;
-    }
+      if (Number.isNaN(pages)) {
+        return;
+      }
 
-    await completeSharedSession(invite.id, {
-      pagesRead: pages,
-      mood: 'energizado',
-      notes: 'Sessão conjunta registrada automaticamente.',
+      await completeSharedSession(invite.id, {
+        pagesRead: pages,
+        mood: 'energizado',
+        notes: 'Sessão conjunta registrada automaticamente.',
+      });
+    },
+    [completeSharedSession],
+  );
+
+  useEffect(() => {
+    const reminders = sharedSessionRemindersRef.current;
+
+    // limpa timeouts que não fazem mais sentido
+    reminders.forEach((entry, inviteId) => {
+      const exists = sharedSessionInvites.some(
+        (invite) => invite.id === inviteId && invite.status === 'accepted',
+      );
+      if (!exists) {
+        if (entry?.timeoutId) {
+          clearTimeout(entry.timeoutId);
+        }
+        reminders.delete(inviteId);
+      }
     });
-  };
+
+    sharedSessionInvites.forEach((invite) => {
+      if (invite.status !== 'accepted' || !invite.durationMinutes) {
+        return;
+      }
+
+      const baseDate = invite.scheduledAt ? new Date(invite.scheduledAt) : new Date();
+      if (Number.isNaN(baseDate.getTime())) {
+        return;
+      }
+
+      const endTime = baseDate.getTime() + invite.durationMinutes * 60 * 1000;
+      const now = Date.now();
+      const existing = reminders.get(invite.id);
+
+      if (existing?.endTime === endTime) {
+        return;
+      }
+
+      if (existing?.timeoutId) {
+        clearTimeout(existing.timeoutId);
+        reminders.delete(invite.id);
+      }
+
+      const trigger = () => {
+        reminders.delete(invite.id);
+        setFeedback(
+          `Tempo da sessão conjunta "${invite.book?.title ?? 'Livro'}" chegou ao fim. Registre o progresso!`,
+        );
+        void handleCompleteInvite(invite);
+      };
+
+      if (endTime <= now) {
+        reminders.set(invite.id, { endTime, timeoutId: null });
+        trigger();
+        return;
+      }
+
+      const timeoutId = setTimeout(() => {
+        trigger();
+      }, endTime - now);
+
+      reminders.set(invite.id, { endTime, timeoutId });
+    });
+
+    return () => {
+      reminders.forEach((entry) => {
+        if (entry?.timeoutId) {
+          clearTimeout(entry.timeoutId);
+        }
+      });
+      reminders.clear();
+    };
+  }, [sharedSessionInvites, handleCompleteInvite, setFeedback]);
 
   return (
-    <section className="page">
-      <section className="page-hero page-hero--soft">
-        <div className="page-hero__meta">
-          <span className="chip">Rotina</span>
-          <h1 className="page-hero__title">Sessões de leitura</h1>
-          <p className="page-hero__subtitle">
-            Registre leituras, convide amigos e acompanhe o ritmo com um cronômetro acolhedor e um histórico
-            sempre ao alcance.
-          </p>
-
-          <div className="highlight-pills">
-            <div className="highlight-pill">
-              <span>Total de sessões</span>
+    <section className="home-dashboard sessions-dashboard">
+      <div className="home-dashboard__main">
+        <section className="home-card home-card--hero">
+          <header className="home-card__header">
+            <div>
+              <h2>Sessões de leitura</h2>
+              <p>
+                Cronometre leituras, convide amigos e acompanhe seu ritmo com o histórico centralizado.
+              </p>
+            </div>
+          </header>
+          <div className="home-subjects">
+            <div className="home-subject">
               <strong>{sessionStats.totalSessions}</strong>
-              <small>{sessionStats.totalMinutes} minutos guardados</small>
+              <span>Total de sessões</span>
             </div>
-            <div className="highlight-pill">
-              <span>Páginas lidas</span>
+            <div className="home-subject">
+              <strong>{sessionStats.totalMinutes}</strong>
+              <span>Minutos registrados</span>
+            </div>
+            <div className="home-subject">
               <strong>{sessionStats.totalPages}</strong>
-              <small>Histórias que passaram pelas suas mãos</small>
+              <span>Páginas lidas</span>
             </div>
-            <div className="highlight-pill">
-              <span>Convites em aberto</span>
-              <strong>{sessionStats.pendingInvites}</strong>
-              <small>Chame alguém para dividir as páginas</small>
+            <div className="home-subject">
+              <strong>{sessionStats.averagePace}</strong>
+              <span>Média de ritmo</span>
             </div>
           </div>
-        </div>
-
-        <div className="page-hero__figure">
-          <div className="vision-highlight">
-            <span>Próxima sessão</span>
-            {sessionStats.upcomingInvite ? (
-              <>
-                <strong>{sessionStats.upcomingInvite.book?.title ?? 'Leitura coletiva'}</strong>
-                <p>
-                  Agendada para{' '}
-                  {new Date(sessionStats.upcomingInvite.scheduledAt).toLocaleString('pt-BR', {
+          <div className="summary" style={{ marginTop: '1rem' }}>
+            <strong>Próxima sessão</strong>
+            <span>
+              {sessionStats.upcomingInvite
+                ? `Agendada para ${new Date(sessionStats.upcomingInvite.scheduledAt).toLocaleString('pt-BR', {
                     day: '2-digit',
                     month: 'long',
                     hour: '2-digit',
                     minute: '2-digit',
-                  })}
-                  . Prepare o ambiente e convide quem ainda não confirmou.
-                </p>
-              </>
-            ) : (
-              <>
-                <strong>Sem agenda marcada</strong>
-                <p>
-                  Convide um amigo ou inicie uma sessão rápida para manter sua constância. Seu humor favorito
-                  tem sido {sessionStats.favouriteMood ?? 'equilibrado'}.
-                </p>
-              </>
-            )}
+                  })}`
+                : `Sem agenda marcada. Convide um amigo ou inicie uma sessão rápida. Seu humor favorito tem sido ${
+                    sessionStats.favouriteMood ?? 'equilibrado'
+                  }.`}
+            </span>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <div className="page-stack">
-        <section className="page-section">
-          <div className="section-heading">
+        <section className="home-card">
+          <header className="home-card__header">
             <div>
-              <h2>Registrar uma nova sessão</h2>
-              <p>Escolha um livro, acompanhe o tempo e escreva o que achou da leitura.</p>
+              <h3>Começar nova leitura</h3>
+              <small>Use o temporizador e registre os detalhes principais</small>
             </div>
-          </div>
-
+          </header>
           <form className="form form--stacked" onSubmit={handleSubmit}>
             <label>
               Livro
@@ -314,11 +381,11 @@ export function SessionsPage() {
                 Minutos lidos
                 <input
                   type="number"
-                  min="1"
+                  min="0"
                   name="durationMinutes"
                   value={form.durationMinutes}
                   onChange={handleChange}
-                  required
+                  placeholder="Use o cronômetro se preferir"
                 />
               </label>
 
@@ -377,23 +444,23 @@ export function SessionsPage() {
           </form>
         </section>
 
-        <section className="page-section">
-          <div className="section-heading">
+        <section className="home-card">
+          <header className="home-card__header">
             <div>
-              <h2>Histórico recente</h2>
-              <p>Uma linha do tempo das últimas leituras registradas.</p>
+              <h3>Últimas sessões</h3>
+              <small>Histórico recente para manter o foco</small>
             </div>
-          </div>
+          </header>
 
-          {sessions.length === 0 ? (
+          {orderedSessions.length === 0 ? (
             <p className="muted">Nenhuma sessão registrada. Use o formulário para iniciar.</p>
           ) : (
-            <ul className="session-history">
-              {sessions.slice(0, 6).map((session) => {
+            <ul className="home-feed">
+              {orderedSessions.slice(0, 6).map((session) => {
                 const book = books.find((item) => item.id === session.bookId);
                 const createdAt = session.createdAt ? new Date(session.createdAt) : null;
                 return (
-                  <li key={session.id} className="session-history__item">
+                  <li key={session.id} className="home-feed__item">
                     <div>
                       <strong>{book?.title ?? 'Sessão de leitura'}</strong>
                       <span>
@@ -403,7 +470,12 @@ export function SessionsPage() {
                     <div className="session-history__meta">
                       <span className="chip chip--ghost">{session.mood ?? 'equilibrado'}</span>
                       {createdAt && (
-                        <small>{createdAt.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</small>
+                        <small>
+                          {createdAt.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}
+                        </small>
+                      )}
+                      {session.pageAfterSession != null && (
+                        <small>Página final: {session.pageAfterSession}</small>
                       )}
                     </div>
                   </li>
@@ -417,30 +489,93 @@ export function SessionsPage() {
               Exibindo as 6 sessões mais recentes. Consulte o relatório completo em Estatísticas.
             </p>
           )}
+        </section>
+      </div>
 
-          {sessionStats.totalPages > 0 && (
-            <footer className="summary">
-              <strong>Resumo acumulado</strong>
-              <span>
-                {sessionStats.totalPages} páginas e {sessionStats.totalMinutes} minutos registrados em{' '}
-                {sessionStats.totalSessions} sessões.
-              </span>
-            </footer>
+      <aside className="home-dashboard__aside">
+        <section className="home-aside-card">
+          <header className="home-card__header">
+            <div>
+              <h3>Convites pendentes</h3>
+              <small>Coordene suas leituras em dupla</small>
+            </div>
+          </header>
+          {sharedSessionInvites.length === 0 ? (
+            <p className="muted">Nenhuma sessão compartilhada até agora.</p>
+          ) : (
+            <ul className="home-aside-list">
+              {sharedSessionInvites.map((invite) => {
+                const isCreator = invite.creatorId === currentUser.id;
+                const statusLabel = {
+                  pending: 'Pendente',
+                  accepted: 'Aceita',
+                  declined: 'Recusada',
+                  completed: 'Concluída',
+                }[invite.status];
+                const scheduled =
+                  invite.scheduledAt &&
+                  new Date(invite.scheduledAt).toLocaleString('pt-BR', {
+                    day: '2-digit',
+                    month: 'long',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  });
+
+                return (
+                  <li key={invite.id}>
+                    <div>
+                      <strong>{invite.book?.title ?? 'Livro'}</strong>
+                      <span>
+                        {invite.durationMinutes} min • {statusLabel} • {isCreator ? 'Você convidou' : 'Você foi convidado'}
+                      </span>
+                      {scheduled && <small>Agendado para {scheduled}</small>}
+                    </div>
+                    <div className="session-invite__actions">
+                      {invite.status === 'pending' && invite.participantId === currentUser.id && (
+                        <>
+                          <button
+                            type="button"
+                            className="button"
+                            onClick={() => handleRespondInvite(invite.id, 'accept')}
+                          >
+                            Aceitar
+                          </button>
+                          <button
+                            type="button"
+                            className="ghost-button"
+                            onClick={() => handleRespondInvite(invite.id, 'decline')}
+                          >
+                            Recusar
+                          </button>
+                        </>
+                      )}
+
+                      {invite.status === 'accepted' && (
+                        <button
+                          type="button"
+                          className="button"
+                          onClick={() => handleCompleteInvite(invite)}
+                        >
+                          Registrar sessão conjunta
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </section>
 
-        <section className="page-section">
-          <div className="section-heading">
+        <section className="home-aside-card">
+          <header className="home-card__header">
             <div>
-              <h2>Convidar um amigo</h2>
-              <p>Compartilhe uma sessão para lerem juntos no mesmo horário.</p>
+              <h3>Convidar amigo</h3>
+              <small>Agende sessões compartilhadas</small>
             </div>
-          </div>
-
+          </header>
           {friends.length === 0 ? (
-            <p className="muted">
-              Adicione amigos para convidá-los para sessões em tempo real e registrar o progresso conjunto.
-            </p>
+            <p className="muted">Adicione amigos para convidá-los para sessões em tempo real.</p>
           ) : (
             <form className="form form--stacked" onSubmit={handleSharedInvite}>
               <label>
@@ -507,84 +642,7 @@ export function SessionsPage() {
             </form>
           )}
         </section>
-
-        <section className="page-section">
-          <div className="section-heading">
-            <div>
-              <h2>Sessões compartilhadas</h2>
-              <p>Acompanhe convites enviados e recebidos.</p>
-            </div>
-          </div>
-
-          {sharedSessionInvites.length === 0 ? (
-            <p className="muted">Nenhuma sessão compartilhada até agora.</p>
-          ) : (
-            <ul className="session-invites">
-              {sharedSessionInvites.map((invite) => {
-                const isCreator = invite.creatorId === currentUser.id;
-                const statusLabel = {
-                  pending: 'Pendente',
-                  accepted: 'Aceita',
-                  declined: 'Recusada',
-                  completed: 'Concluída',
-                }[invite.status];
-                const scheduled =
-                  invite.scheduledAt &&
-                  new Date(invite.scheduledAt).toLocaleString('pt-BR', {
-                    day: '2-digit',
-                    month: 'long',
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  });
-
-                return (
-                  <li key={invite.id} className="session-invite">
-                    <div className="session-invite__info">
-                      <strong>{invite.book?.title ?? 'Livro'}</strong>
-                      <span>
-                        {invite.durationMinutes} min • {statusLabel} •{' '}
-                        {isCreator ? 'Você convidou' : 'Você foi convidado'}
-                      </span>
-                      {scheduled && <small>Agendado para {scheduled}</small>}
-                    </div>
-
-                    <div className="session-invite__actions">
-                      {invite.status === 'pending' && invite.participantId === currentUser.id && (
-                        <>
-                          <button
-                            type="button"
-                            className="button"
-                            onClick={() => handleRespondInvite(invite.id, 'accept')}
-                          >
-                            Aceitar
-                          </button>
-                          <button
-                            type="button"
-                            className="ghost-button"
-                            onClick={() => handleRespondInvite(invite.id, 'decline')}
-                          >
-                            Recusar
-                          </button>
-                        </>
-                      )}
-
-                      {invite.status === 'accepted' && (
-                        <button
-                          type="button"
-                          className="button"
-                          onClick={() => handleCompleteInvite(invite)}
-                        >
-                          Registrar sessão conjunta
-                        </button>
-                      )}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
-      </div>
+      </aside>
     </section>
   );
 }

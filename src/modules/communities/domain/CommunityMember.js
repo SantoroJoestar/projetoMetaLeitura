@@ -3,7 +3,7 @@ import { DomainError } from '../../../core/errors/DomainError.js';
 
 export const CommunityMemberRole = Object.freeze({
   OWNER: 'owner',
-  MODERATOR: 'moderator',
+  ADMIN: 'admin',
   MEMBER: 'member',
 });
 
@@ -32,4 +32,3 @@ export class CommunityMember extends BaseEntity {
     return this.role === CommunityMemberRole.OWNER;
   }
 }
-

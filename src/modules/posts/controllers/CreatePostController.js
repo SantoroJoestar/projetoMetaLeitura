@@ -8,12 +8,27 @@ export class CreatePostController extends Controller {
 
   async handle(req, res) {
     const userId = req.user?.id;
-    const { content, visibility } = req.body;
+    const {
+      content,
+      visibility,
+      communityId,
+      bookId,
+      images,
+      rating,
+      containsSpoiler,
+      repostOfPostId,
+    } = req.body;
 
     const post = await this.createPostService.execute({
       userId,
       content,
       visibility,
+      communityId,
+      bookId,
+      images,
+      rating,
+      containsSpoiler,
+      repostOfPostId,
     });
 
     return res.status(201).json(post);

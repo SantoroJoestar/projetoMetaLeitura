@@ -16,6 +16,7 @@ export class ReadingSession extends BaseEntity {
     bookId,
     durationMinutes,
     pagesRead,
+    pageAfterSession,
     mood = ReadingMood.RELAXED,
     notes = '',
     startedAt,
@@ -25,19 +26,29 @@ export class ReadingSession extends BaseEntity {
   } = {}) {
     super({ id, createdAt, updatedAt });
 
-    this.#validate({ userId, bookId, durationMinutes, pagesRead, mood, startedAt, endedAt });
+    this.#validate({
+      userId,
+      bookId,
+      durationMinutes,
+      pagesRead,
+      pageAfterSession,
+      mood,
+      startedAt,
+      endedAt,
+    });
 
     this.userId = userId;
     this.bookId = bookId;
     this.durationMinutes = durationMinutes;
     this.pagesRead = pagesRead;
+    this.pageAfterSession = Number.isFinite(pageAfterSession) ? pageAfterSession : null;
     this.mood = mood;
     this.notes = notes;
     this.startedAt = startedAt ? new Date(startedAt) : new Date();
     this.endedAt = endedAt ? new Date(endedAt) : this.#inferEndTime(durationMinutes, this.startedAt);
   }
 
-  #validate({ userId, bookId, durationMinutes, pagesRead, mood, startedAt, endedAt }) {
+  #validate({ userId, bookId, durationMinutes, pagesRead, pageAfterSession, mood, startedAt, endedAt }) {
     if (!userId) {
       throw new DomainError('Sessão de leitura deve estar vinculada a um usuário.');
     }
@@ -52,6 +63,10 @@ export class ReadingSession extends BaseEntity {
 
     if (!Number.isFinite(pagesRead) || pagesRead < 0) {
       throw new DomainError('Quantidade de páginas lidas é inválida.');
+    }
+
+    if (pageAfterSession != null && (!Number.isFinite(pageAfterSession) || pageAfterSession < 0)) {
+      throw new DomainError('Página final da sessão é inválida.');
     }
 
     if (!Object.values(ReadingMood).includes(mood)) {

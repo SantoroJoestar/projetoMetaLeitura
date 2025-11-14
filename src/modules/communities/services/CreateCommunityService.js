@@ -9,7 +9,7 @@ export class CreateCommunityService {
     this.usersRepository = usersRepository;
   }
 
-  async execute({ ownerId, name, description, coverUrl }) {
+  async execute({ ownerId, name, description, coverUrl, visibility }) {
     const owner = await this.usersRepository.findById(ownerId);
 
     if (!owner) {
@@ -21,6 +21,7 @@ export class CreateCommunityService {
       name,
       description,
       coverUrl,
+      visibility,
     });
 
     const created = await this.communitiesRepository.create(community);

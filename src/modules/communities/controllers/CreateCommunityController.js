@@ -8,13 +8,14 @@ export class CreateCommunityController extends Controller {
 
   async handle(req, res) {
     const ownerId = req.user?.id;
-    const { name, description, coverUrl } = req.body;
+    const { name, description, coverUrl, visibility } = req.body;
 
     const community = await this.createCommunityService.execute({
       ownerId,
       name,
       description,
       coverUrl,
+      visibility,
     });
 
     return res.status(201).json(community);

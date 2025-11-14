@@ -100,6 +100,12 @@ export class MongoPostsRepository extends PostsRepository {
     return posts.map((post) => ({ ...post, id: post._id }));
   }
 
+  async findLatestByCommunity(communityId) {
+    const post = await PostModel.findOne({ communityId }).sort({ createdAt: -1 }).lean();
+    if (!post) return null;
+    return { ...post, id: post._id };
+  }
+
   async addComment(postId, comment) {
     const updated = await PostModel.findByIdAndUpdate(
       postId,

@@ -8,6 +8,7 @@ const communitySchema = new Schema(
     name: { type: String, required: true, index: true },
     description: { type: String, default: '' },
     coverUrl: { type: String, default: null },
+    visibility: { type: String, enum: ['public', 'private'], default: 'public', index: true },
     createdAt: { type: Date, default: () => new Date() },
     updatedAt: { type: Date, default: () => new Date() },
   },
@@ -34,6 +35,7 @@ export class MongoCommunitiesRepository extends CommunitiesRepository {
       name: community.name,
       description: community.description,
       coverUrl: community.coverUrl,
+      visibility: community.visibility,
       createdAt: community.createdAt,
       updatedAt: community.updatedAt,
     });
@@ -52,8 +54,13 @@ export class MongoCommunitiesRepository extends CommunitiesRepository {
     return communities.map((community) => ({ ...community, id: community._id }));
   }
 
-  async findAll({ limit = 50 } = {}) {
-    const communities = await CommunityModel.find()
+  async findAll({ limit = 50, visibility } = {}) {
+    const query = {};
+    if (visibility) {
+      query.visibility = visibility;
+    }
+
+    const communities = await CommunityModel.find(query)
       .sort({ createdAt: -1 })
       .limit(limit)
       .lean();
@@ -70,18 +77,31 @@ export class MongoCommunitiesRepository extends CommunitiesRepository {
     return communities.map((community) => ({ ...community, id: community._id }));
   }
 
-  async searchByName(term, { limit = 25 } = {}) {
+  async searchByName(term, { limit = 25, visibility } = {}) {
     if (!term) {
-      return this.findAll({ limit });
+      return this.findAll({ limit, visibility });
     }
 
-    const communities = await CommunityModel.find({
-      name: { $regex: term, $options: 'i' },
-    })
+    const query = { name: { $regex: term, $options: 'i' } };
+    if (visibility) {
+      query.visibility = visibility;
+    }
+
+    const communities = await CommunityModel.find(query)
       .limit(limit)
       .lean();
 
     return communities.map((community) => ({ ...community, id: community._id }));
   }
-}
 
+  async update(id, payload) {
+    const updated = await CommunityModel.findByIdAndUpdate(
+      id,
+      { ...payload, updatedAt: new Date() },
+      { new: true },
+    ).lean();
+
+    if (!updated) return null;
+    return { ...updated, id: updated._id };
+  }
+}

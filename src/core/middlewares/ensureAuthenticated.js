@@ -20,6 +20,7 @@ export function ensureAuthenticated(req, _res, next) {
 
     req.user = {
       id: decoded.sub,
+      role: decoded.role ?? 'user',
     };
 
     return next();

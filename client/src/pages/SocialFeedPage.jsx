@@ -1,10 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../contexts/AppContext.jsx';
 
-const tabs = [
+const scopeTabs = [
   { value: 'friends', label: 'Amigos' },
   { value: 'public', label: 'Público' },
-  { value: 'me', label: 'Minhas' },
+  { value: 'me', label: 'Minhas publicações' },
+];
+
+const genreFilters = [
+  { value: 'all', label: 'Todos' },
+  { value: 'romance', label: 'Romance' },
+  { value: 'ficcao', label: 'Ficção' },
+  { value: 'negocios', label: 'Negócios' },
+  { value: 'autoajuda', label: 'Autoajuda' },
+  { value: 'biografia', label: 'Biografias' },
 ];
 
 function SpoilerContent({ hidden, onReveal, children }) {
@@ -13,8 +22,8 @@ function SpoilerContent({ hidden, onReveal, children }) {
   }
 
   return (
-    <div className="post__spoiler">
-      <div className="post__spoiler-blur">{children}</div>
+    <div className="post__spoiler post__spoiler--hidden">
+      <div className="post__spoiler-content">{children}</div>
       <button type="button" className="post__spoiler-button" onClick={onReveal}>
         Mostrar conteúdo com spoiler
       </button>
@@ -42,7 +51,7 @@ export function SocialFeedPage() {
 
   const [content, setContent] = useState('');
   const [visibility, setVisibility] = useState('friends');
-  const [images, setImages] = useState(['']);
+  const [images, setImages] = useState([]);
   const [containsSpoiler, setContainsSpoiler] = useState(false);
   const [bookId, setBookId] = useState('');
   const [rating, setRating] = useState(0);
@@ -50,20 +59,7 @@ export function SocialFeedPage() {
   const [expandedComments, setExpandedComments] = useState({});
   const [commentDrafts, setCommentDrafts] = useState({});
   const [revealedSpoilers, setRevealedSpoilers] = useState({});
-
-  const feedStats = useMemo(() => {
-    const total = posts.length;
-    const withImages = posts.filter((post) => post.images?.length).length;
-    const withRatings = posts.filter((post) => typeof post.rating === 'number').length;
-    const publicPosts = posts.filter((post) => post.visibility === 'public').length;
-
-    return {
-      total,
-      withImages,
-      withRatings,
-      publicPosts,
-    };
-  }, [posts]);
+  const [activeGenre, setActiveGenre] = useState('all');
 
   const feedTitle = useMemo(() => {
     switch (scope) {
@@ -75,6 +71,69 @@ export function SocialFeedPage() {
         return 'Feed de amigos';
     }
   }, [scope]);
+
+  const timelinePosts = scope === 'friends' ? posts : localPosts;
+
+  const genreOptions = useMemo(() => {
+    const mapped = new Set(['all']);
+    books.forEach((book) => {
+      if (book.genre) mapped.add(book.genre.toLowerCase());
+    });
+    return genreFilters.map((filter) =>
+      mapped.has(filter.value) || filter.value === 'all'
+        ? filter
+        : null,
+    ).filter(Boolean);
+  }, [books]);
+
+  const recentBooks = useMemo(() => {
+    const visible = activeGenre === 'all'
+      ? books
+      : books.filter((book) => (book.genre ?? '').toLowerCase() === activeGenre);
+    return visible.slice(0, 6);
+  }, [books, activeGenre]);
+
+  const popularBooks = useMemo(() => {
+    return [...books]
+      .sort((a, b) => (b.ratingsCount ?? 0) - (a.ratingsCount ?? 0))
+      .slice(0, 6);
+  }, [books]);
+
+  const newBooks = useMemo(() => {
+    if (books.length === 0) return [];
+    return [...books].slice(-6).reverse();
+  }, [books]);
+
+  const subjectMetrics = useMemo(() => {
+    const counts = new Map();
+    books.forEach((book) => {
+      const key = (book.genre ?? 'Outros').toLowerCase();
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    });
+    return Array.from(counts.entries())
+      .slice(0, 6)
+      .map(([genre, count]) => ({ genre, count }));
+  }, [books]);
+
+  const authorHighlights = useMemo(() => {
+    if (!friends?.length) return [];
+    return friends.slice(0, 4).map((friend) => ({
+      name: friend.name,
+      books: friend.totalBooks ?? friend.favouriteBooks?.length ?? 0,
+    }));
+  }, [friends]);
+
+  const feedStats = useMemo(() => {
+    const total = books.length;
+    const inProgress = books.filter((book) => (book.currentPage ?? 0) < (book.totalPages ?? 0)).length;
+    const completed = books.filter((book) => book.totalPages && book.currentPage === book.totalPages).length;
+    return [
+      { label: 'Total de livros', value: total, helper: 'Na sua estante' },
+      { label: 'Em leitura', value: inProgress, helper: 'Livros em andamento' },
+      { label: 'Concluídos', value: completed, helper: 'Livros finalizados' },
+      { label: 'Autores seguidos', value: friends.length, helper: 'Leitores conectados' },
+    ];
+  }, [books, friends]);
 
   useEffect(() => {
     let ignore = false;
@@ -92,75 +151,54 @@ export function SocialFeedPage() {
       }
     }
 
-    if (scope === 'friends') {
-      setLocalPosts(posts ?? []);
-    } else {
-      fetchPosts();
-    }
+    fetchPosts();
 
     return () => {
       ignore = true;
     };
-  }, [scope, posts, listPosts]);
+  }, [scope, listPosts]);
 
-  if (isInitializing) {
-    return null;
-  }
-
-  if (!currentUser) {
-    return (
-      <section className="page">
-        <header className="page__header">
-          <h1>Publicações</h1>
-        </header>
-        <p>Carregando informações do leitor...</p>
-      </section>
-    );
-  }
-
-  const feedData = scope === 'friends' ? posts : localPosts;
-
-  const handleImageChange = (index, value) => {
-    setImages((state) => {
-      const next = [...state];
-      next[index] = value;
-      if (index === state.length - 1 && value) {
-        next.push('');
-      }
-      if (!value && state.length > 1 && index !== state.length - 1) {
-        next.splice(index, 1);
-      }
-      return next;
+  const toBase64 = (file) =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
     });
+
+  const handleImageUpload = async (event) => {
+    const files = Array.from(event.target.files ?? []);
+    if (files.length === 0) return;
+    const converted = await Promise.all(files.map((file) => toBase64(file)));
+    setImages((prev) => [...prev, ...converted].slice(0, 6));
+    event.target.value = '';
+  };
+
+  const handleRemoveImage = (image) => {
+    setImages((prev) => prev.filter((item) => item !== image));
   };
 
   const handleSubmit = async (event) => {
     event.preventDefault();
-
     await createPost({
       content,
-      images: images.filter(Boolean),
       visibility,
+      images,
       containsSpoiler,
       bookId: bookId || null,
-      rating: bookId ? Number(rating) || null : null,
+      rating: bookId ? rating : null,
     });
-
     setContent('');
-    setImages(['']);
+    setImages([]);
     setContainsSpoiler(false);
     setBookId('');
     setRating(0);
-    if (scope !== 'friends') {
-      await listPosts({ scope });
-    }
+    await listPosts({ scope });
   };
 
   const handleToggleLike = async (postId) => {
     await togglePostLike(postId, { scope });
-    if (scope !== 'friends') {
-      await listPosts({ scope });
-    }
+    await listPosts({ scope });
   };
 
   const handleSubmitComment = async (postId) => {
@@ -182,163 +220,123 @@ export function SocialFeedPage() {
     await listPosts({ scope });
   };
 
-  return (
-    <section className="page">
-      <section className="page-hero page-hero--soft">
-        <div className="page-hero__meta">
-          <span className="chip">Comunidade</span>
-          <h1 className="page-hero__title">Publicações & resenhas</h1>
-          <p className="page-hero__subtitle">
-            Compartilhe trechos, fotos e opiniões sobre suas leituras. Este é o lugar onde a sua estante
-            encontra a estante dos amigos.
-          </p>
+  if (isInitializing) {
+    return null;
+  }
 
-          <div className="highlight-pills">
-            <div className="highlight-pill">
-              <span>Total de posts</span>
-              <strong>{feedStats.total}</strong>
-              <small>Incluindo repostagens e registros</small>
-            </div>
-            <div className="highlight-pill">
-              <span>Posts com imagens</span>
-              <strong>{feedStats.withImages}</strong>
-              <small>Histórias contadas com fotos</small>
-            </div>
-            <div className="highlight-pill">
-              <span>Posts públicos</span>
-              <strong>{feedStats.publicPosts}</strong>
-              <small>Visíveis para toda a comunidade</small>
-            </div>
-          </div>
-        </div>
-
-        <div className="page-hero__figure">
-          <div className="vision-highlight">
-            <span>Dica de engajamento</span>
-            <strong>Inclua imagens e notas</strong>
-            <p>
-              Posts com fotos e avaliações geram mais comentários e ajudam novos leitores a descobrir livros
-              interessantes.
-            </p>
-          </div>
+  if (!currentUser) {
+    return (
+      <section className="home-dashboard">
+        <div className="home-dashboard__main">
+          <section className="home-card">
+            <h2>Carregando informações do leitor...</h2>
+          </section>
         </div>
       </section>
+    );
+  }
 
-      <div className="page-stack">
-        <section className="page-section">
-          <div className="section-heading">
+  return (
+    <section className="home-dashboard">
+      <div className="home-dashboard__main">
+        <section className="home-card home-card--hero">
+          <header className="home-card__header">
             <div>
-              <h2>Compartilhe algo novo</h2>
-              <p>Conte sobre o que está lendo ou compartilhe aquela frase que ficou na memória.</p>
+              <h2>Leituras recentes</h2>
+              <p>Continue exatamente de onde parou. Filtre por gênero para encontrar o título ideal.</p>
             </div>
-          </div>
-
-          <form className="form form--stacked" onSubmit={handleSubmit}>
-            <textarea
-              rows={4}
-              placeholder="Conte o que está lendo, compartilhe uma reflexão ou um trecho marcante..."
-              value={content}
-              onChange={(event) => setContent(event.target.value)}
-            />
-
-            <div className="form__row">
-              <label>
-                Livro da biblioteca (opcional)
-                <select value={bookId} onChange={(event) => setBookId(event.target.value)}>
-                  <option value="">Sem livro vinculado</option>
-                  {books.map((book) => (
-                    <option key={book.id} value={book.id}>
-                      {book.title} — {book.author}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Sua nota
-                <input
-                  type="number"
-                  min="0"
-                  max="5"
-                  step="0.5"
-                  value={rating}
-                  onChange={(event) => setRating(event.target.value)}
-                  disabled={!bookId}
-                />
-              </label>
-            </div>
-
-            <fieldset className="form__fieldset">
-              <legend>Imagens (URLs)</legend>
-              {images.map((image, index) => (
-                <input
-                  key={index}
-                  type="url"
-                  value={image}
-                  onChange={(event) => handleImageChange(index, event.target.value)}
-                  placeholder={index === 0 ? 'https://exemplo.com/capa.jpg' : 'Adicionar outra imagem'}
-                />
+            <div className="home-filter">
+              {genreOptions.map((filter) => (
+                <button
+                  key={filter.value}
+                  type="button"
+                  className={
+                    filter.value === activeGenre ? 'chip chip--active' : 'chip chip--ghost'
+                  }
+                  onClick={() => setActiveGenre(filter.value)}
+                >
+                  {filter.label}
+                </button>
               ))}
-            </fieldset>
-
-            <div className="form__row">
-              <label className="checkbox">
-                <input
-                  type="checkbox"
-                  checked={containsSpoiler}
-                  onChange={(event) => setContainsSpoiler(event.target.checked)}
-                />
-                Contém spoiler
-              </label>
-
-              <label>
-                Visibilidade
-                <select value={visibility} onChange={(event) => setVisibility(event.target.value)}>
-                  <option value="friends">Somente amigos ({friends.length})</option>
-                  <option value="public">Público</option>
-                </select>
-              </label>
-
-              <button type="submit" className="button">
-                Publicar
-              </button>
             </div>
-          </form>
+          </header>
+
+          {recentBooks.length === 0 ? (
+            <p className="muted">Cadastre livros na biblioteca para liberar recomendações personalizadas.</p>
+          ) : (
+            <div className="home-scroll">
+              {recentBooks.map((book) => (
+                <article key={book.id} className="home-book-card">
+                  {book.coverUrl ? (
+                    <img src={book.coverUrl} alt={`Capa de ${book.title}`} />
+                  ) : (
+                    <div className="home-book-card__placeholder">📘</div>
+                  )}
+                  <div className="home-book-card__meta">
+                    <strong>{book.title}</strong>
+                    <span>{book.author}</span>
+                    <small>{book.genre ?? 'Gênero não informado'}</small>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
         </section>
 
-        <section className="page-section">
-          <div className="section-heading">
+        <section className="home-card">
+          <header className="home-card__header">
             <div>
-              <h2>{feedTitle}</h2>
-              <p>Veja o que a comunidade está lendo e comentando agora.</p>
+              <h3>Assuntos em destaque</h3>
+              <small>Livros disponíveis por categoria</small>
             </div>
-          </div>
+          </header>
+          {subjectMetrics.length === 0 ? (
+            <p className="muted">Registre novos livros para visualizar estatísticas por categoria.</p>
+          ) : (
+            <div className="home-subjects">
+              {subjectMetrics.map((item) => (
+                <div key={item.genre} className="home-subject">
+                  <strong>{item.count}</strong>
+                  <span>{item.genre}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
 
-          <div className="tabs">
-            {tabs.map((tab) => (
-              <button
-                key={tab.value}
-                type="button"
-                className={`tab-button ${scope === tab.value ? 'tab-button--active' : ''}`}
-                onClick={() => setScope(tab.value)}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
+        <section className="home-card">
+          <header className="home-card__header">
+            <div>
+              <h3>{feedTitle}</h3>
+              <small>{timelinePosts?.length ?? 0} publicações ao todo</small>
+            </div>
+            <div className="tabs">
+              {scopeTabs.map((tab) => (
+                <button
+                  key={tab.value}
+                  type="button"
+                  className={`tab-button ${scope === tab.value ? 'tab-button--active' : ''}`}
+                  onClick={() => setScope(tab.value)}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </header>
 
           {loading ? (
             <p>Carregando publicações...</p>
-          ) : feedData?.length === 0 ? (
-            <p>Sem publicações por aqui. Seja a primeira pessoa a compartilhar!</p>
+          ) : timelinePosts?.length === 0 ? (
+            <p className="muted">Nada por aqui ainda. Compartilhe sua primeira atualização!</p>
           ) : (
-            <ul className="list social-feed">
-              {feedData.map((post) => {
+            <ul className="home-feed">
+              {timelinePosts.map((post) => {
                 const createdAt = new Date(post.createdAt ?? Date.now());
                 const spoilerHidden = post.containsSpoiler && !revealedSpoilers[post.id];
                 const commentList = post.comments ?? [];
 
                 return (
-                  <li key={post.id} className="list__item list__item--stacked post">
+                  <li key={post.id} className="home-feed__item">
                     <header className="post__header">
                       <div>
                         <strong>{post.author?.name ?? 'Leitor'}</strong>
@@ -348,12 +346,6 @@ export function SocialFeedPage() {
                         {post.visibility === 'public' ? 'Público' : post.communityId ? 'Comunidade' : 'Amigos'}
                       </span>
                     </header>
-
-                    {post.repostOf && (
-                      <div className="post__repost">
-                        <span>🔁 Compartilhado de {post.repostOf.author?.name ?? 'Leitor'}</span>
-                      </div>
-                    )}
 
                     <SpoilerContent
                       hidden={spoilerHidden}
@@ -370,7 +362,7 @@ export function SocialFeedPage() {
                     {post.images?.length ? (
                       <div className="post__images">
                         {post.images.map((image) => (
-                          <img key={image} src={image} alt="Imagem da publicação" />
+                          <img key={image} src={image} alt="Imagem da publicação" loading="lazy" />
                         ))}
                       </div>
                     ) : null}
@@ -414,7 +406,7 @@ export function SocialFeedPage() {
                                 {(comment.userId === currentUser.id || post.userId === currentUser.id) && (
                                   <button
                                     type="button"
-                                    className="ghost-button"
+                                    className="button--ghost"
                                     onClick={() => handleRemoveComment(post.id, comment.id)}
                                   >
                                     Remover
@@ -436,10 +428,7 @@ export function SocialFeedPage() {
                             type="text"
                             value={commentDrafts[post.id] ?? ''}
                             onChange={(event) =>
-                              setCommentDrafts((prev) => ({
-                                ...prev,
-                                [post.id]: event.target.value,
-                              }))
+                              setCommentDrafts((prev) => ({ ...prev, [post.id]: event.target.value }))
                             }
                             placeholder="Escreva um comentário..."
                           />
@@ -454,6 +443,109 @@ export function SocialFeedPage() {
           )}
         </section>
       </div>
+
+      <aside className="home-dashboard__aside">
+        <section className="home-aside-card">
+          <header className="home-card__header">
+            <div>
+              <h3>Livros populares</h3>
+              <small>Títulos mais avaliados</small>
+            </div>
+            <button type="button" className="ghost-button ghost-button--tiny">
+              Ver todos
+            </button>
+          </header>
+
+          {popularBooks.length === 0 ? (
+            <p className="muted">Ainda não há livros populares na base.</p>
+          ) : (
+            <ul className="home-aside-list">
+              {popularBooks.map((book) => (
+                <li key={book.id}>
+                  <div>
+                    <strong>{book.title}</strong>
+                    <span>{book.author}</span>
+                  </div>
+                  <small>{book.ratingsCount ?? 0} avaliações</small>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="home-aside-card">
+          <header className="home-card__header">
+            <div>
+              <h3>Estatísticas rápidas</h3>
+              <small>Seu panorama atual</small>
+            </div>
+          </header>
+          <ul className="home-aside-metrics">
+            {feedStats.map((item) => (
+              <li key={item.label}>
+                <strong>{item.value}</strong>
+                <span>{item.label}</span>
+                <small>{item.helper}</small>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section className="home-aside-card">
+          <header className="home-card__header">
+            <div>
+              <h3>Escritores e autores</h3>
+              <small>Quem inspira sua estante</small>
+            </div>
+            <button type="button" className="ghost-button ghost-button--tiny">
+              Ver todos
+            </button>
+          </header>
+
+          {authorHighlights.length === 0 ? (
+            <p className="muted">Convide amigos para acompanhar leituras em conjunto.</p>
+          ) : (
+            <ul className="home-aside-list">
+              {authorHighlights.map((author) => (
+                <li key={author.name}>
+                  <div>
+                    <strong>{author.name}</strong>
+                    <span>{author.books} livros</span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="home-aside-card">
+          <header className="home-card__header">
+            <div>
+              <h3>Novos livros</h3>
+              <small>Suas últimas adições</small>
+            </div>
+          </header>
+          {newBooks.length === 0 ? (
+            <p className="muted">Inclua novos livros para acompanhar lançamentos pessoais.</p>
+          ) : (
+            <div className="home-scroll home-scroll--vertical">
+              {newBooks.map((book) => (
+                <article key={book.id} className="home-book-card home-book-card--compact">
+                  {book.coverUrl ? (
+                    <img src={book.coverUrl} alt={`Capa de ${book.title}`} />
+                  ) : (
+                    <div className="home-book-card__placeholder">📘</div>
+                  )}
+                  <div className="home-book-card__meta">
+                    <strong>{book.title}</strong>
+                    <span>{book.author}</span>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      </aside>
     </section>
   );
 }

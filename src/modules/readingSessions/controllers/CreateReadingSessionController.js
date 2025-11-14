@@ -18,7 +18,7 @@ export class CreateReadingSessionController extends Controller {
       pageAfterSession,
     } = req.body;
 
-    const session = await this.createReadingSessionService.execute({
+    const { session, book, goalsUpdated } = await this.createReadingSessionService.execute({
       userId: req.user?.id,
       bookId,
       durationMinutes,
@@ -30,7 +30,7 @@ export class CreateReadingSessionController extends Controller {
       pageAfterSession,
     });
 
-    return res.status(201).json(session);
+    return res.status(201).json({ session, book, goalsUpdated });
   }
 }
 

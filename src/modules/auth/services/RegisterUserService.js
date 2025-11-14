@@ -1,7 +1,7 @@
 import { hash } from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { AppError } from '../../../core/errors/AppError.js';
-import { User } from '../../users/domain/User.js';
+import { User, UserRole } from '../../users/domain/User.js';
 import { authConfig } from '../../../config/auth.js';
 
 export class RegisterUserService {
@@ -28,11 +28,12 @@ export class RegisterUserService {
       passwordHash,
       preferredGenres,
       readingPreferences,
+      role: UserRole.USER,
     });
 
     const createdUser = await this.usersRepository.create(user);
 
-    const token = jwt.sign({}, authConfig.jwt.secret, {
+    const token = jwt.sign({ role: user.role }, authConfig.jwt.secret, {
       subject: createdUser.id,
       expiresIn: authConfig.jwt.expiresIn,
     });

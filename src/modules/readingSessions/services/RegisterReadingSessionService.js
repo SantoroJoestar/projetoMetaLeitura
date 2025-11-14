@@ -1,7 +1,7 @@
 import { AppError } from '../../../core/errors/AppError.js';
 import { ReadingSession } from '../domain/ReadingSession.js';
-import { BookStatus } from '../../books/domain/Book.js';
-import { GoalType, GoalStatus } from '../../goals/domain/Goal.js';
+import { Book, BookStatus } from '../../books/domain/Book.js';
+import { Goal, GoalType, GoalStatus } from '../../goals/domain/Goal.js';
 
 export class RegisterReadingSessionService {
   constructor(readingSessionsRepository, usersRepository, booksRepository, goalsRepository, badgesRepository) {
@@ -13,88 +13,115 @@ export class RegisterReadingSessionService {
   }
 
   async execute(payload) {
-    const user = this.usersRepository.findById(payload.userId);
+    console.log('[RegisterReadingSessionService] payload recebido:', payload);
+
+    const user = await this.usersRepository.findById(payload.userId);
+    console.log('[RegisterReadingSessionService] usuário localizado?', Boolean(user));
 
     if (!user) {
       throw new AppError('Usuário não encontrado.', { statusCode: 404 });
     }
 
-    const book = this.booksRepository.findById(payload.bookId);
+    const bookData = await this.booksRepository.findById(payload.bookId);
+    console.log('[RegisterReadingSessionService] livro localizado?', Boolean(bookData));
 
-    if (!book) {
+    if (!bookData) {
       throw new AppError('Livro não encontrado.', { statusCode: 404 });
     }
 
+    const book = new Book(bookData);
     const session = new ReadingSession(payload);
+    console.log('[RegisterReadingSessionService] sessão instanciada:', {
+      id: session.id,
+      userId: session.userId,
+      bookId: session.bookId,
+      pagesRead: session.pagesRead,
+      durationMinutes: session.durationMinutes,
+    });
 
-    this.readingSessionsRepository.create(session);
+    await this.readingSessionsRepository.create(session);
+    console.log('[RegisterReadingSessionService] sessão persistida com sucesso:', session.id);
 
     if (session.pagesRead > 0) {
       const newPage = Math.min(book.currentPage + session.pagesRead, book.totalPages);
       book.updateProgress(newPage);
-      this.booksRepository.update(book.id, book);
+      await this.booksRepository.update(book.id, book);
+      console.log('[RegisterReadingSessionService] progresso do livro atualizado:', {
+        bookId: book.id,
+        currentPage: book.currentPage,
+        status: book.status,
+      });
     }
 
-    this.#updateGoalsProgress(user.id, session, book);
-    this.#updateBadges(user.id, session, book);
+    await this.#updateGoalsProgress(user.id, session, book);
+    await this.#updateBadges(user.id, session, book);
 
     return session;
   }
 
-  #updateGoalsProgress(userId, session, book) {
-    const goals = this.goalsRepository.findActiveByUser(userId);
+  async #updateGoalsProgress(userId, session, book) {
+    const goalsData = await this.goalsRepository.findActiveByUser(userId);
+    console.log('[RegisterReadingSessionService] metas ativas carregadas:', goalsData.length);
 
-    goals.forEach((goal) => {
-      switch (goal.type) {
-        case GoalType.DAILY_MINUTES:
-          goal.registerProgress(session.durationMinutes);
-          break;
-        case GoalType.WEEKLY_PAGES:
-          goal.registerProgress(session.pagesRead);
-          break;
-        case GoalType.YEARLY_BOOKS:
-          if (book.status === BookStatus.COMPLETED) {
-            goal.registerProgress(1);
-          }
-          break;
-        default:
-          break;
-      }
+    await Promise.all(
+      goalsData.map(async (goalData) => {
+        const goal = new Goal(goalData);
 
-      if (goal.status !== GoalStatus.EXPIRED) {
-        this.goalsRepository.update(goal.id, goal);
-      }
-    });
+        switch (goal.type) {
+          case GoalType.DAILY_MINUTES:
+            goal.registerProgress(session.durationMinutes);
+            break;
+          case GoalType.WEEKLY_PAGES:
+            goal.registerProgress(session.pagesRead);
+            break;
+          case GoalType.YEARLY_BOOKS:
+            if (book.status === BookStatus.COMPLETED) {
+              goal.registerProgress(1);
+            }
+            break;
+          default:
+            break;
+        }
+
+        if (goal.status !== GoalStatus.EXPIRED) {
+          await this.goalsRepository.update(goal.id, goal);
+        }
+      }),
+    );
   }
 
-  #updateBadges(userId, session, book) {
-    const unlockedBadges = this.badgesRepository.findUnlockedByUser(userId).map((badge) => badge.code);
+  async #updateBadges(userId, session, book) {
+    const unlockedBadges = (await this.badgesRepository.findUnlockedByUser(userId)).map((badge) => badge.code);
 
-    const unlockIfNeeded = (badgeCode) => {
+    const unlockIfNeeded = async (badgeCode) => {
       if (!unlockedBadges.includes(badgeCode)) {
-        const badge = this.badgesRepository.findByCode(badgeCode);
-        if (badge) {
-          this.badgesRepository.unlockBadgeForUser(userId, badge.id);
-          unlockedBadges.push(badgeCode);
+        try {
+          const badge = await this.badgesRepository.findByCode(badgeCode);
+          if (badge) {
+            await this.badgesRepository.unlockBadgeForUser(userId, badge.id);
+            unlockedBadges.push(badgeCode);
+            console.log('[RegisterReadingSessionService] badge desbloqueada:', badgeCode);
+          }
+        } catch (error) {
+          console.error('[RegisterReadingSessionService] erro ao desbloquear badge:', badgeCode, error);
         }
       }
     };
 
-    const totalSessions = this.readingSessionsRepository.findByUserId(userId).length;
+    const sessions = await this.readingSessionsRepository.findByUserId(userId);
+    const totalSessions = sessions.length;
     if (totalSessions === 1) {
-      unlockIfNeeded('primeira-sessao');
+      await unlockIfNeeded('primeira-sessao');
     }
 
-    const totalMinutes = this.readingSessionsRepository
-      .findByUserId(userId)
-      .reduce((sum, currentSession) => sum + currentSession.durationMinutes, 0);
+    const totalMinutes = sessions.reduce((sum, currentSession) => sum + currentSession.durationMinutes, 0);
 
     if (totalMinutes >= 30) {
-      unlockIfNeeded('meia-hora');
+      await unlockIfNeeded('meia-hora');
     }
 
     if (book.status === BookStatus.COMPLETED) {
-      unlockIfNeeded('primeiro-livro');
+      await unlockIfNeeded('primeiro-livro');
     }
   }
 }

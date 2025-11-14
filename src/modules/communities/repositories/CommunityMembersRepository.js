@@ -17,8 +17,11 @@ export class CommunityMembersRepository extends Repository {
     throw new Error('Método isMember não foi implementado.');
   }
 
+  update() {
+    throw new Error('Método update não foi implementado.');
+  }
+
   deleteByCommunityAndUser() {
     throw new Error('Método deleteByCommunityAndUser não foi implementado.');
   }
 }
-

@@ -6,6 +6,7 @@ export function makeListDiscoverCommunitiesController() {
   const service = new ListDiscoverCommunitiesService(
     repositories.communities,
     repositories.communityMembers,
+    repositories.communityInvites,
   );
 
   return new ListDiscoverCommunitiesController(service);

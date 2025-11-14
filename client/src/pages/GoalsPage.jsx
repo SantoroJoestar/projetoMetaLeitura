@@ -47,11 +47,12 @@ export function GoalsPage() {
 
   if (!currentUser) {
     return (
-      <section className="page">
-        <header className="page__header">
-          <h1>Metas</h1>
-        </header>
-        <p>Carregando informações do leitor...</p>
+      <section className="home-dashboard goals-dashboard">
+        <div className="home-dashboard__main">
+          <section className="home-card">
+            <h2>Carregando informações do leitor...</h2>
+          </section>
+        </div>
       </section>
     );
   }
@@ -80,73 +81,53 @@ export function GoalsPage() {
   };
 
   return (
-    <section className="page">
-      <section className="page-hero page-hero--soft">
-        <div className="page-hero__meta">
-          <span className="chip">Planejamento</span>
-          <h1 className="page-hero__title">Metas de leitura</h1>
-          <p className="page-hero__subtitle">
-            Escolha pequenos marcos, celebre cada avanço e mantenha a leitura como um hábito acolhedor,
-            sem pressa.
-          </p>
-
-          <div className="highlight-pills">
-            <div className="highlight-pill">
-              <span>Metas ativas</span>
-              <strong>{goalStats.inProgress}</strong>
-              <small>{goalStats.completed} concluídas</small>
-            </div>
-            <div className="highlight-pill">
-              <span>Meta mais recente</span>
-              <strong>
-                {goalStats.mostRecent
-                  ? resolveGoalLabel(goalStats.mostRecent)
-                  : 'Comece definindo um foco'}
-              </strong>
-              <small>
-                {goalStats.mostRecent
-                  ? `${goalStats.mostRecent.targetValue} ${resolveGoalUnit(goalStats.mostRecent)}`
-                  : 'Escolha um objetivo simples para começar'}
-              </small>
-            </div>
-            <div className="highlight-pill">
-              <span>Sessões registradas</span>
-              <strong>{goalStats.sessionsCount}</strong>
-              <small>Momentos que alimentam suas metas</small>
-            </div>
-          </div>
-        </div>
-
-        <div className="page-hero__figure">
-          <div className="vision-highlight">
-            <span>Foco atual</span>
-            {goalStats.mostRecent ? (
-              <>
-                <strong>{resolveGoalLabel(goalStats.mostRecent)}</strong>
-                <p>
-                  Você reservou {goalStats.mostRecent.targetValue} {resolveGoalUnit(goalStats.mostRecent)}{' '}
-                  para cumprir. Mantenha o ritmo para desbloquear novas conquistas!
-                </p>
-              </>
-            ) : (
-              <>
-                <strong>Sem metas ativas</strong>
-                <p>Crie uma nova meta para direcionar seus próximos passos de leitura.</p>
-              </>
-            )}
-          </div>
-        </div>
-      </section>
-
-      <div className="page-stack">
-        <section className="page-section">
-          <div className="section-heading">
+    <section className="home-dashboard goals-dashboard">
+      <div className="home-dashboard__main">
+        <section className="home-card home-card--hero">
+          <header className="home-card__header">
             <div>
-              <h2>Crie uma nova meta</h2>
-              <p>Escolha o tipo que deseja acompanhar e defina um valor confortável.</p>
+              <h2>Metas de leitura</h2>
+              <p>
+                Personalize objetivos e acompanhe o avanço em minutos, páginas ou livros. Essa é a
+                bússola da sua jornada.
+              </p>
+            </div>
+          </header>
+          <div className="home-subjects">
+            <div className="home-subject">
+              <strong>{goalStats.inProgress}</strong>
+              <span>Metas ativas</span>
+            </div>
+            <div className="home-subject">
+              <strong>{goalStats.completed}</strong>
+              <span>Metas concluídas</span>
+            </div>
+            <div className="home-subject">
+              <strong>{goalStats.averageProgress || 0}%</strong>
+              <span>Média de progresso</span>
+            </div>
+            <div className="home-subject">
+              <strong>{goalStats.sessionsCount}</strong>
+              <span>Sessões registradas</span>
             </div>
           </div>
+          <div className="summary" style={{ marginTop: '1rem' }}>
+            <strong>Foco atual</strong>
+            <span>
+              {goalStats.mostRecent
+                ? `${resolveGoalLabel(goalStats.mostRecent)} • ${goalStats.mostRecent.targetValue} ${resolveGoalUnit(goalStats.mostRecent)}`
+                : 'Sem metas ativas — crie um novo objetivo para direcionar seus próximos passos.'}
+            </span>
+          </div>
+        </section>
 
+        <section className="home-card">
+          <header className="home-card__header">
+            <div>
+              <h3>Defina seu próximo objetivo</h3>
+              <small>Preencha os campos e acompanhe o progresso automaticamente</small>
+            </div>
+          </header>
           <form className="form form--stacked" onSubmit={handleSubmit}>
             <div className="form__row">
               <label>
@@ -160,7 +141,7 @@ export function GoalsPage() {
                 </select>
               </label>
               <label>
-                Valor desejado
+                Valor alvo
                 <input
                   type="number"
                   min="1"
@@ -173,26 +154,21 @@ export function GoalsPage() {
               </label>
             </div>
 
-            <div className="form__actions">
-              <button type="submit" className="button">
-                Registrar meta
-              </button>
-            </div>
+            <button type="submit" className="button">
+              Registrar meta
+            </button>
           </form>
         </section>
 
-        <section className="page-section">
-          <div className="section-heading">
+        <section className="home-card">
+          <header className="home-card__header">
             <div>
-              <h2>Metas cadastradas</h2>
-              <p>Visualize seu progresso e ajuste as metas sempre que quiser.</p>
+              <h3>Metas cadastradas</h3>
+              <small>Veja o status e a porcentagem concluída</small>
             </div>
-          </div>
-
+          </header>
           {goals.length === 0 ? (
-            <p className="muted">
-              Nenhum objetivo cadastrado ainda. Comece adicionando algo simples, como ler 10 páginas por dia.
-            </p>
+            <p className="muted">Nenhuma meta cadastrada ainda. Comece adicionando seu primeiro objetivo!</p>
           ) : (
             <ul className="list">
               {goals.map((goal) => {
@@ -221,6 +197,57 @@ export function GoalsPage() {
           )}
         </section>
       </div>
+
+      <aside className="home-dashboard__aside">
+        <section className="home-aside-card">
+          <header className="home-card__header">
+            <div>
+              <h3>Resumo das metas</h3>
+              <small>Panorama geral</small>
+            </div>
+          </header>
+          <ul className="home-aside-metrics">
+            <li>
+              <strong>{goalStats.total}</strong>
+              <span>Total de metas</span>
+              <small>Incluindo arquivadas</small>
+            </li>
+            <li>
+              <strong>{goalStats.completed}</strong>
+              <span>Metas concluídas</span>
+              <small>Celebrate seus marcos</small>
+            </li>
+            <li>
+              <strong>{goalStats.averageProgress || 0}%</strong>
+              <span>Média geral</span>
+              <small>Baseado nas metas registradas</small>
+            </li>
+          </ul>
+        </section>
+
+        <section className="home-aside-card">
+          <header className="home-card__header">
+            <div>
+              <h3>Dicas rápidas</h3>
+              <small>Otimize suas metas de leitura</small>
+            </div>
+          </header>
+          <ul className="home-aside-list">
+            <li>
+              <div>
+                <strong>Divida metas grandes</strong>
+                <span>Crie objetivos menores para manter a motivação.</span>
+              </div>
+            </li>
+            <li>
+              <div>
+                <strong>Use sessões registradas</strong>
+                <span>Elas alimentam o progresso automaticamente.</span>
+              </div>
+            </li>
+          </ul>
+        </section>
+      </aside>
     </section>
   );
 }

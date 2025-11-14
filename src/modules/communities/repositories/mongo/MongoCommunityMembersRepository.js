@@ -65,5 +65,15 @@ export class MongoCommunityMembersRepository extends CommunityMembersRepository 
     if (!result) return null;
     return { ...result, id: result._id };
   }
-}
 
+  async update(id, updates) {
+    const updated = await CommunityMemberModel.findByIdAndUpdate(
+      id,
+      { ...updates, updatedAt: new Date() },
+      { new: true },
+    ).lean();
+
+    if (!updated) return null;
+    return { ...updated, id: updated._id };
+  }
+}

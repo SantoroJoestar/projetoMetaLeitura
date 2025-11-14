@@ -7,6 +7,7 @@ const readingSessionSchema = new mongoose.Schema(
     bookId: { type: String, required: true, index: true },
     durationMinutes: { type: Number, required: true },
     pagesRead: { type: Number, required: true },
+    pageAfterSession: { type: Number, default: null },
     mood: { type: String, default: 'relaxado' },
     notes: { type: String, default: '' },
     startedAt: { type: Date, default: () => new Date() },

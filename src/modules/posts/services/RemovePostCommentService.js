@@ -1,9 +1,13 @@
 import { AppError } from '../../../core/errors/AppError.js';
+import { UserRole } from '../../users/domain/User.js';
+import { CommunityMemberRole } from '../../communities/domain/CommunityMember.js';
 
 export class RemovePostCommentService {
-  constructor(postsRepository, usersRepository) {
+  constructor(postsRepository, usersRepository, communitiesRepository, communityMembersRepository) {
     this.postsRepository = postsRepository;
     this.usersRepository = usersRepository;
+    this.communitiesRepository = communitiesRepository;
+    this.communityMembersRepository = communityMembersRepository;
   }
 
   async execute({ postId, commentId, requesterId }) {
@@ -28,8 +32,19 @@ export class RemovePostCommentService {
 
     const isAuthor = comment.userId === requesterId;
     const isPostOwner = post.userId === requesterId;
+    let isCommunityAdmin = false;
+    let isGlobalAdmin = requester.role === UserRole.ADMIN;
 
-    if (!isAuthor && !isPostOwner) {
+    if (post.communityId && !isGlobalAdmin) {
+      const membership = await this.communityMembersRepository.findByCommunityAndUser(
+        post.communityId,
+        requesterId,
+      );
+      const allowedRoles = [CommunityMemberRole.OWNER, CommunityMemberRole.ADMIN];
+      isCommunityAdmin = Boolean(membership && allowedRoles.includes(membership.role));
+    }
+
+    if (!isAuthor && !isPostOwner && !isCommunityAdmin && !isGlobalAdmin) {
       throw new AppError('Você não possui permissão para remover este comentário.', { statusCode: 403 });
     }
 

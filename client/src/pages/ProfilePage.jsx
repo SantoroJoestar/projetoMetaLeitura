@@ -1,5 +1,6 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../contexts/AppContext.jsx';
+import { readingMoodOptions } from '../constants/options.js';
 
 function formatMinutes(totalMinutes) {
   if (!totalMinutes) return '0h';
@@ -15,8 +16,63 @@ function formatMinutes(totalMinutes) {
 }
 
 export function ProfilePage() {
-  const { currentUser, books, goals, sessions, userBadges, friends, isInitializing, theme } =
-    useApp();
+  const {
+    currentUser,
+    books,
+    goals,
+    sessions,
+    userBadges,
+    friends,
+    isInitializing,
+    theme,
+    updateProfile,
+    loading,
+  } = useApp();
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [profileForm, setProfileForm] = useState({
+    name: '',
+    avatarUrl: '',
+    preferredGenres: '',
+    dailyMinutesTarget: '',
+    preferredMood: readingMoodOptions[0].value,
+  });
+
+  useEffect(() => {
+    if (!currentUser) return;
+    setProfileForm({
+      name: currentUser.name ?? '',
+      avatarUrl: currentUser.avatarUrl ?? '',
+      preferredGenres: currentUser.preferredGenres?.join(', ') ?? '',
+      dailyMinutesTarget: currentUser.readingPreferences?.dailyMinutesTarget ?? '',
+      preferredMood: currentUser.readingPreferences?.preferredMood ?? readingMoodOptions[0].value,
+    });
+  }, [currentUser]);
+
+  const handleProfileInput = (event) => {
+    const { name, value } = event.target;
+    setProfileForm((prev) => ({ ...prev, [name]: value }));
+  };
+
+  const handleProfileSubmit = async (event) => {
+    event.preventDefault();
+    const genres = profileForm.preferredGenres
+      .split(',')
+      .map((genre) => genre.trim())
+      .filter(Boolean);
+
+    await updateProfile({
+      name: profileForm.name,
+      avatarUrl: profileForm.avatarUrl || null,
+      preferredGenres: genres,
+      readingPreferences: {
+        dailyMinutesTarget:
+          profileForm.dailyMinutesTarget === '' ? 0 : Number(profileForm.dailyMinutesTarget),
+        preferredMood: profileForm.preferredMood,
+      },
+    });
+
+    setIsEditingProfile(false);
+  };
 
   const stats = useMemo(() => {
     const totalMinutes = sessions.reduce(
@@ -41,11 +97,12 @@ export function ProfilePage() {
 
   if (!currentUser) {
     return (
-      <section className="page">
-        <header className="page__header">
-          <h1>Perfil</h1>
-        </header>
-        <p>Carregando informações do leitor...</p>
+      <section className="profile-dashboard">
+        <div className="profile-dashboard__main">
+          <section className="profile-card">
+            <h1>Carregando informações do leitor...</h1>
+          </section>
+        </div>
       </section>
     );
   }
@@ -55,175 +112,258 @@ export function ProfilePage() {
     ? currentUser.preferredGenres.join(', ')
     : 'Não informado';
   const dailyTarget = currentUser.readingPreferences?.dailyMinutesTarget ?? null;
-  const highlightedBadges = userBadges.slice(0, 3);
+  const highlightedBadges = userBadges.slice(0, 4);
   const extraBadges = userBadges.length - highlightedBadges.length;
 
+  const collectionStats = [
+    { label: 'Livros cadastrados', value: books.length },
+    { label: 'Sessões registradas', value: sessions.length },
+    { label: 'Conquistas', value: userBadges.length },
+    { label: 'Metas concluídas', value: stats.completedGoals },
+  ];
+
   return (
-    <section className="page">
-      <section className="page-hero page-hero--soft">
-        <div className="page-hero__meta">
-          <span className="chip">Visão geral</span>
-          <h1 className="page-hero__title">Olá, {firstName}!</h1>
-          <p className="page-hero__subtitle">
-            Seu cantinho de leitura está sempre aberto para novas aventuras. Escolha um título,
-            acompanhe o ritmo e compartilhe com quem vive histórias como você.
-          </p>
-
-          <div className="highlight-pills">
-            <div className="highlight-pill">
-              <span>Tempo lido</span>
-              <strong>{formatMinutes(stats.totalMinutes)}</strong>
-              <small>Horas dedicadas às histórias</small>
-            </div>
-            <div className="highlight-pill">
-              <span>Páginas viradas</span>
-              <strong>{stats.totalPages}</strong>
-              <small>Registradas nas sessões</small>
-            </div>
-            <div className="highlight-pill">
-              <span>Companhia</span>
-              <strong>{friends.length}</strong>
-              <small>Amigos lendo ao seu lado</small>
-            </div>
-          </div>
-        </div>
-
-        <div className="page-hero__figure">
-          <div className="vision-highlight">
-            <span>Modo {theme === 'dark' ? 'noturno' : 'diurno'}</span>
-            <strong>
-              {theme === 'dark' ? 'Boa leitura sob as estrelas ✨' : 'Inspire-se com luz natural ☀️'}
-            </strong>
+    <section className="profile-dashboard">
+      <div className="profile-dashboard__main">
+        <section className="profile-card profile-card--hero">
+          <div className="profile-card__intro">
+            <span>Visão geral</span>
+            <h1>Olá, {firstName}!</h1>
             <p>
-              Ajuste o clima perfeito para suas sessões e convide um amigo para ler com você
-              mantendo o foco nos objetivos.
+              Aqui você acompanha tempo de leitura, metas em andamento e amigos que caminham com você
+              na jornada literária.
             </p>
-          </div>
-        </div>
-      </section>
 
-      <div className="page-stack">
-        <section className="page-section">
-          <div className="section-heading">
-            <div>
-              <h2>Seu perfil leitor</h2>
-              <p>Informações básicas para manter tudo organizado.</p>
+            <div className="profile-card__stats">
+              <div>
+                <small>Tempo lido</small>
+                <strong>{formatMinutes(stats.totalMinutes)}</strong>
+                <span>Total em sessões</span>
+              </div>
+              <div>
+                <small>Páginas lidas</small>
+                <strong>{stats.totalPages}</strong>
+                <span>Somando todas as sessões</span>
+              </div>
+              <div>
+                <small>Metas em andamento</small>
+                <strong>{stats.activeGoals}</strong>
+                <span>{stats.completedGoals} concluídas</span>
+              </div>
+              <div>
+                <small>Amigos</small>
+                <strong>{friends.length}</strong>
+                <span>Compartilhando leituras</span>
+              </div>
             </div>
           </div>
 
-          <ul className="info-list">
-            <li>
-              <strong>Nome completo</strong>
-              <span>{currentUser.name}</span>
-            </li>
-            <li>
-              <strong>E-mail</strong>
-              <span>{currentUser.email}</span>
-            </li>
-            <li>
-              <strong>Gêneros favoritos</strong>
-              <span>{preferredGenres}</span>
-            </li>
-            <li>
-              <strong>Meta diária</strong>
-              <span>{dailyTarget ? `${dailyTarget} minutos` : 'Defina o tempo que quer ler por dia'}</span>
-            </li>
-          </ul>
+          <aside className="profile-card__mode">
+            <header>
+              <span>Modo {theme === 'dark' ? 'noturno' : 'diurno'}</span>
+              <strong>
+                {theme === 'dark' ? 'Boa leitura sob as estrelas ✨' : 'Inspire-se com luz natural ☀️'}
+              </strong>
+            </header>
+            <p>
+              Ajuste o clima ideal para a sua próxima sessão e convide um amigo para manter o ritmo.
+            </p>
+          </aside>
         </section>
 
-        <section className="page-section">
-          <div className="section-heading">
+        <section className="profile-card">
+          <header className="profile-card__header">
             <div>
-              <h2>Seu universo de livros</h2>
-              <p>Como anda a sua estante digital.</p>
+              <h3>Dados do leitor</h3>
+              <small>Resumo das informações cadastradas</small>
             </div>
-          </div>
+            <button
+              type="button"
+              className="ghost-button"
+              onClick={() => setIsEditingProfile((prev) => !prev)}
+            >
+              {isEditingProfile ? 'Cancelar' : 'Editar'}
+            </button>
+          </header>
 
-          <div className="highlight-pills">
-            <div className="highlight-pill">
-              <span>Livros cadastrados</span>
-              <strong>{books.length}</strong>
-              <small>Você pode organizar por coleções e humor</small>
-            </div>
-            <div className="highlight-pill">
-              <span>Sessões registradas</span>
-              <strong>{sessions.length}</strong>
-              <small>Momentos de leitura salvos</small>
-            </div>
-            <div className="highlight-pill">
-              <span>Metas concluídas</span>
-              <strong>{stats.completedGoals}</strong>
-              <small>{stats.activeGoals} metas seguem em andamento</small>
-            </div>
-          </div>
+          {isEditingProfile ? (
+            <form className="form form--stacked profile-edit-form" onSubmit={handleProfileSubmit}>
+              <label>
+                Nome completo
+                <input name="name" type="text" value={profileForm.name} onChange={handleProfileInput} required />
+              </label>
+
+              <label>
+                Avatar (URL)
+                <input
+                  name="avatarUrl"
+                  type="url"
+                  value={profileForm.avatarUrl}
+                  onChange={handleProfileInput}
+                  placeholder="https://..."
+                />
+              </label>
+
+              <label>
+                Gêneros preferidos
+                <input
+                  name="preferredGenres"
+                  type="text"
+                  value={profileForm.preferredGenres}
+                  onChange={handleProfileInput}
+                  placeholder="fantasia, romance, ficção"
+                />
+              </label>
+
+              <div className="form__row">
+                <label>
+                  Meta diária (min)
+                  <input
+                    name="dailyMinutesTarget"
+                    type="number"
+                    min="0"
+                    value={profileForm.dailyMinutesTarget}
+                    onChange={handleProfileInput}
+                  />
+                </label>
+
+                <label>
+                  Humor preferido
+                  <select name="preferredMood" value={profileForm.preferredMood} onChange={handleProfileInput}>
+                    {readingMoodOptions.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <div className="form__actions">
+                <button type="submit" className="button" disabled={loading}>
+                  {loading ? 'Salvando...' : 'Salvar alterações'}
+                </button>
+                <button
+                  type="button"
+                  className="ghost-button"
+                  onClick={() => setIsEditingProfile(false)}
+                >
+                  Fechar
+                </button>
+              </div>
+            </form>
+          ) : (
+            <ul className="info-list">
+              <li>
+                <strong>Nome completo</strong>
+                <span>{currentUser.name}</span>
+              </li>
+              <li>
+                <strong>E-mail</strong>
+                <span>{currentUser.email}</span>
+              </li>
+              <li>
+                <strong>Gêneros preferidos</strong>
+                <span>{preferredGenres}</span>
+              </li>
+              <li>
+                <strong>Meta diária</strong>
+                <span>{dailyTarget ? `${dailyTarget} minutos` : 'Não definido'}</span>
+              </li>
+            </ul>
+          )}
         </section>
 
-        <section className="page-section">
-          <div className="section-heading">
+        <section className="profile-card">
+          <header className="profile-card__header">
             <div>
-              <h2>Conquistas recentes</h2>
-              <p>Emojis literários que celebram suas vitórias.</p>
+              <h3>Status da coleção</h3>
+              <small>Indicadores atualizados automaticamente</small>
             </div>
+          </header>
+          <div className="profile-collection">
+            {collectionStats.map((item) => (
+              <div key={item.label} className="profile-collection__item">
+                <strong>{item.value}</strong>
+                <span>{item.label}</span>
+              </div>
+            ))}
           </div>
+        </section>
+      </div>
 
-          {userBadges.length === 0 ? (
+      <aside className="profile-dashboard__aside">
+        <section className="profile-aside-card">
+          <header className="profile-card__header">
+            <div>
+              <h3>Badges recentes</h3>
+              <small>Seus feitos celebrados pela comunidade</small>
+            </div>
+          </header>
+
+          {highlightedBadges.length === 0 ? (
             <p className="muted">
-              Nenhuma conquista desbloqueada ainda. Complete metas e registre sessões para receber seus
-              primeiros emojis!
+              Nenhuma conquista desbloqueada ainda. Complete metas e registre sessões para receber
+              seus primeiros emojis!
             </p>
           ) : (
-            <div className="achievements-grid">
+            <ul className="profile-badges">
               {highlightedBadges.map((badge) => (
-                <div key={badge.id} className="achievement-card">
+                <li key={badge.id}>
                   <span>{badge.emoji}</span>
-                  <strong>{badge.title}</strong>
-                  <small>{badge.description}</small>
-                </div>
+                  <div>
+                    <strong>{badge.title}</strong>
+                    <small>{badge.description}</small>
+                  </div>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
 
           {extraBadges > 0 && (
             <p className="muted">
-              +{extraBadges} outras conquistas podem ser visualizadas em <strong>Todas as conquistas</strong>.
+              +{extraBadges} outras conquistas podem ser visualizadas em <strong>“Todas as conquistas”</strong>.
             </p>
           )}
         </section>
 
-        <section className="page-section">
-          <div className="section-heading">
+        <section className="profile-aside-card">
+          <header className="profile-card__header">
             <div>
-              <h2>Amigos e sessões compartilhadas</h2>
-              <p>Convide pessoas queridas para ler com você.</p>
+              <h3>Rede e atividades</h3>
+              <small>Conexões e histórico recente</small>
             </div>
-          </div>
+          </header>
 
           {friends.length === 0 ? (
             <p className="muted">
-              Envie convites de amizade para acompanhar leituras em conjunto e aparecer no ranking colaborativo.
+              Envie convites de amizade para acompanhar leituras em conjunto e aparecer no ranking
+              colaborativo.
             </p>
           ) : (
-            <ul className="history-list">
+            <ul className="home-aside-list">
               {friends.slice(0, 5).map((friend) => (
                 <li key={friend.id}>
-                  <strong>{friend.name}</strong>
-                  <div>{friend.email}</div>
+                  <div>
+                    <strong>{friend.name}</strong>
+                    <span>{friend.email}</span>
+                  </div>
                 </li>
               ))}
             </ul>
           )}
 
           {sessions.length > 0 && (
-            <div className="summary">
+            <div className="summary" style={{ marginTop: '1rem' }}>
               <strong>Últimas sessões</strong>
               <span>
-                Você registrou {sessions.slice(0, 3).length} sessões recentemente. Continue acompanhando para
-                manter a constância!
+                Você registrou {sessions.slice(0, 3).length} sessões recentemente. Continue acompanhando
+                para manter a constância!
               </span>
             </div>
           )}
         </section>
-      </div>
+      </aside>
     </section>
   );
 }

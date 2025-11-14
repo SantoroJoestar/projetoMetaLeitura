@@ -17,6 +17,7 @@ export class MongoReadingSessionsRepository extends ReadingSessionsRepository {
       bookId: session.bookId,
       durationMinutes: session.durationMinutes,
       pagesRead: session.pagesRead,
+      pageAfterSession: session.pageAfterSession,
       mood: session.mood,
       notes: session.notes,
       startedAt: session.startedAt,

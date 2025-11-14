@@ -21,7 +21,11 @@ export class AuthenticateUserService {
       throw new AppError('Credenciais inválidas.', { statusCode: 401 });
     }
 
-    const token = jwt.sign({}, authConfig.jwt.secret, {
+    const tokenPayload = {
+      role: user.role,
+    };
+
+    const token = jwt.sign(tokenPayload, authConfig.jwt.secret, {
       subject: user.id,
       expiresIn: authConfig.jwt.expiresIn,
     });

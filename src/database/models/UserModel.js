@@ -18,6 +18,7 @@ const userSchema = new mongoose.Schema(
     avatarUrl: { type: String, default: null },
     preferredGenres: { type: [String], default: [] },
     readingPreferences: { type: readingPreferencesSchema, default: () => ({}) },
+    role: { type: String, enum: ['user', 'admin'], default: 'user', index: true },
     createdAt: { type: Date, default: () => new Date() },
     updatedAt: { type: Date, default: () => new Date() },
   },

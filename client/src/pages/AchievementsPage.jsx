@@ -14,11 +14,12 @@ export function AchievementsPage() {
 
   if (!currentUser) {
     return (
-      <section className="page">
-        <header className="page__header">
-          <h1>Conquistas</h1>
-        </header>
-        <p>Carregando informações do leitor...</p>
+      <section className="home-dashboard achievements-dashboard">
+        <div className="home-dashboard__main">
+          <section className="home-card">
+            <h2>Carregando informações do leitor...</h2>
+          </section>
+        </div>
       </section>
     );
   }
@@ -31,51 +32,37 @@ export function AchievementsPage() {
   };
 
   return (
-    <section className="page">
-      <section className="page-hero page-hero--soft">
-        <div className="page-hero__meta">
-          <span className="chip">Reconhecimentos</span>
-          <h1 className="page-hero__title">Suas conquistas</h1>
-          <p className="page-hero__subtitle">
-            Emojis colecionáveis que celebram sua jornada. Continue registrando leituras e metas para desbloquear
-            novas surpresas.
-          </p>
-
-          <div className="highlight-pills">
-            <div className="highlight-pill">
-              <span>Emojis desbloqueados</span>
-              <strong>{totalBadges}</strong>
-              <small>Disponíveis na sua coleção</small>
-            </div>
-            <div className="highlight-pill">
-              <span>Próximo passo</span>
-              <strong>{userBadges.length ? 'Continue lendo' : 'Desbloqueie o primeiro emoji'}</strong>
-              <small>Cada meta concluída rende uma nova conquista</small>
-            </div>
-          </div>
-        </div>
-
-        <div className="page-hero__figure">
-          <div className="vision-highlight">
-            <span>Dica rápida</span>
-            <strong>Resgate com códigos secretos</strong>
-            <p>
-              Fique atento às notificações e eventos: alguns códigos especiais liberam conquistas exclusivas por tempo
-              limitado.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      <div className="page-stack">
-        <section className="page-section">
-          <div className="section-heading">
+    <section className="home-dashboard achievements-dashboard">
+      <div className="home-dashboard__main">
+        <section className="home-card home-card--hero">
+          <header className="home-card__header">
             <div>
-              <h2>Adicionar conquista manualmente</h2>
-              <p>Tem um código? Resgate aqui para desbloquear um novo emoji.</p>
+              <h2>Suas conquistas</h2>
+              <p>
+                Emojis colecionáveis que celebram sua jornada. Continue registrando leituras e metas para
+                desbloquear novas surpresas.
+              </p>
+            </div>
+          </header>
+          <div className="home-subjects">
+            <div className="home-subject">
+              <strong>{totalBadges}</strong>
+              <span>Emojis desbloqueados</span>
+            </div>
+            <div className="home-subject">
+              <strong>{userBadges.length ? 'Continue' : 'Inicie'}</strong>
+              <span>Próximo passo</span>
             </div>
           </div>
+        </section>
 
+        <section className="home-card">
+          <header className="home-card__header">
+            <div>
+              <h3>Adicionar conquista manualmente</h3>
+              <small>Tem um código? Resgate aqui para desbloquear um novo emoji.</small>
+            </div>
+          </header>
           <form className="form form--stacked achievements-form" onSubmit={handleSubmit}>
             <label>
               Código da badge
@@ -92,13 +79,13 @@ export function AchievementsPage() {
           </form>
         </section>
 
-        <section className="page-section">
-          <div className="section-heading">
+        <section className="home-card">
+          <header className="home-card__header">
             <div>
-              <h2>Badges recentes</h2>
-              <p>Emojis literários que celebram suas vitórias mais atuais.</p>
+              <h3>Badges recentes</h3>
+              <small>Emojis literários que celebram suas vitórias mais atuais</small>
             </div>
-          </div>
+          </header>
 
           {userBadges.length === 0 ? (
             <p className="muted">
@@ -123,6 +110,31 @@ export function AchievementsPage() {
           )}
         </section>
       </div>
+
+      <aside className="home-dashboard__aside">
+        <section className="home-aside-card">
+          <header className="home-card__header">
+            <div>
+              <h3>Dicas rápidas</h3>
+              <small>Potencialize suas conquistas</small>
+            </div>
+          </header>
+          <ul className="home-aside-list">
+            <li>
+              <div>
+                <strong>Registre sessões regularmente</strong>
+                <span>Metas concluídas liberam emojis exclusivos.</span>
+              </div>
+            </li>
+            <li>
+              <div>
+                <strong>Fique de olho nas notificações</strong>
+                <span>Códigos secretos são enviados em eventos especiais.</span>
+              </div>
+            </li>
+          </ul>
+        </section>
+      </aside>
     </section>
   );
 }

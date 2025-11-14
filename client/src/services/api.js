@@ -60,6 +60,11 @@ export const api = {
     }),
   getProfile: () => request('/auth/me'),
   listUsers: () => request('/users'),
+  updateProfile: (data) =>
+    request('/users/me', {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
   createBook: (data) =>
     request('/books', {
       method: 'POST',
@@ -150,6 +155,7 @@ export const api = {
     const query = params.toString();
     return request(query ? `/posts?${query}` : '/posts');
   },
+  getPost: (postId) => request(`/posts/${postId}`),
   togglePostLike: (postId) =>
     request(`/posts/${postId}/like`, {
       method: 'POST',
@@ -161,6 +167,10 @@ export const api = {
     }),
   removePostComment: (postId, commentId) =>
     request(`/posts/${postId}/comments/${commentId}`, {
+      method: 'DELETE',
+    }),
+  deletePost: (postId) =>
+    request(`/posts/${postId}`, {
       method: 'DELETE',
     }),
   listMessages: (type = 'general', targetId) => {
@@ -206,6 +216,17 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(data),
     }),
+  listCommunityInvites: () => request('/communities/invites'),
+  createCommunityInvite: (communityId, data) =>
+    request(`/communities/${communityId}/invites`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  respondCommunityInvite: (inviteId, action) =>
+    request(`/communities/invites/${inviteId}/respond`, {
+      method: 'PATCH',
+      body: JSON.stringify({ action }),
+    }),
   joinCommunity: (communityId) =>
     request(`/communities/${communityId}/join`, {
       method: 'POST',
@@ -215,6 +236,20 @@ export const api = {
       method: 'DELETE',
     }),
   listCommunityMembers: (communityId) => request(`/communities/${communityId}/members`),
+  updateCommunity: (communityId, data) =>
+    request(`/communities/${communityId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
+  removeCommunityMember: (communityId, memberId) =>
+    request(`/communities/${communityId}/members/${memberId}`, {
+      method: 'DELETE',
+    }),
+  updateCommunityMemberRole: (communityId, memberId, role) =>
+    request(`/communities/${communityId}/members/${memberId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
+    }),
   listSharedSessionInvites: () => request('/reading-sessions/shared/invitations'),
   createSharedSessionInvite: (data) =>
     request('/reading-sessions/shared/invitations', {
@@ -230,6 +265,11 @@ export const api = {
     request(`/reading-sessions/shared/invitations/${inviteId}/complete`, {
       method: 'POST',
       body: JSON.stringify(data),
+    }),
+  setUserRole: (userId, role) =>
+    request(`/users/${userId}/role`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
     }),
 };
 

@@ -19,6 +19,7 @@ export class MongoUsersRepository extends UsersRepository {
       avatarUrl: user.avatarUrl,
       preferredGenres: user.preferredGenres,
       readingPreferences: user.readingPreferences,
+      role: user.role,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
     });

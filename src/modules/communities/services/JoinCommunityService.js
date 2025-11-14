@@ -8,7 +8,7 @@ export class JoinCommunityService {
     this.usersRepository = usersRepository;
   }
 
-  async execute({ userId, communityId }) {
+  async execute({ userId, communityId, allowPrivate = false }) {
     const [community, user] = await Promise.all([
       this.communitiesRepository.findById(communityId),
       this.usersRepository.findById(userId),
@@ -29,6 +29,10 @@ export class JoinCommunityService {
 
     if (existingMembership) {
       return existingMembership;
+    }
+
+    if (community.visibility === 'private' && !allowPrivate) {
+      throw new AppError('Convite necessário para ingressar nesta comunidade.', { statusCode: 403 });
     }
 
     const membership = new CommunityMember({

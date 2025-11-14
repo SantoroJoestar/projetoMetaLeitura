@@ -1,3 +1,5 @@
+import { UserRole } from '../../users/domain/User.js';
+
 export class ListCommunityMembersService {
   constructor(communityMembersRepository, communitiesRepository, usersRepository) {
     this.communityMembersRepository = communityMembersRepository;
@@ -6,9 +8,10 @@ export class ListCommunityMembersService {
   }
 
   async execute({ communityId, requesterId }) {
-    const [community, memberships] = await Promise.all([
+    const [community, memberships, requester] = await Promise.all([
       this.communitiesRepository.findById(communityId),
       this.communityMembersRepository.findByCommunityId(communityId),
+      this.usersRepository.findById(requesterId),
     ]);
 
     if (!community) {
@@ -17,8 +20,9 @@ export class ListCommunityMembersService {
 
     const isOwner = community.ownerId === requesterId;
     const isMember = await this.communityMembersRepository.isMember(communityId, requesterId);
+    const isGlobalAdmin = requester?.role === UserRole.ADMIN;
 
-    if (!isOwner && !isMember) {
+    if (!isOwner && !isMember && !isGlobalAdmin) {
       return [];
     }
 

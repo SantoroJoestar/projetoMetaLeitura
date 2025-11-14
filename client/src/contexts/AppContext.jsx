@@ -23,6 +23,20 @@ const SOCKET_URL =
     return origin || 'http://localhost:3333';
   })();
 
+const CHAT_RETENTION_MS = 24 * 60 * 60 * 1000;
+const CHAT_CHANNEL = Object.freeze({
+  GENERAL: 'general',
+  PRIVATE: 'private',
+  COMMUNITY: 'community',
+});
+const DAILY_QUOTES = [
+  '“Um livro é um sonho que você segura nas mãos.” — Neil Gaiman',
+  '“A leitura de um bom livro é um diálogo incessante.” — André Maurois',
+  '“Livros são espelhos: só se vê neles o que a gente tem dentro.” — Carlos Ruiz Zafón',
+  '“Sempre imaginei que o paraíso fosse uma espécie de biblioteca.” — Jorge Luis Borges',
+  '“A leitura é para a mente o que o exercício é para o corpo.” — Joseph Addison',
+];
+
 const AppContext = createContext(null);
 
 function resolveStoredJSON(key) {
@@ -58,15 +72,18 @@ export function AppProvider({ children }) {
   const [communities, setCommunities] = useState([]);
   const [myCommunities, setMyCommunities] = useState([]);
   const [communityMembers, setCommunityMembers] = useState({});
-
+  const [communityInvites, setCommunityInvites] = useState([]);
   const [posts, setPosts] = useState([]);
   const [communityPosts, setCommunityPosts] = useState({});
+  const [dailySuggestion, setDailySuggestion] = useState(null);
+  const [showDailySuggestion, setShowDailySuggestion] = useState(false);
 
   const [chatMessages, setChatMessages] = useState({
     general: [],
     private: {},
     community: {},
   });
+  const [chatUnread, setChatUnread] = useState({ general: 0, private: {}, community: {} });
   const [socketConnected, setSocketConnected] = useState(false);
 
   const [moodFilter, setMoodFilter] = useState('');
@@ -144,6 +161,10 @@ export function AppProvider({ children }) {
     setPosts([]);
     setCommunityPosts({});
     setMoodFilter('');
+    setChatUnread({ general: 0, private: {}, community: {} });
+    setCommunityInvites([]);
+    setDailySuggestion(null);
+    setShowDailySuggestion(false);
     disconnectSocket();
   }, [disconnectSocket]);
 
@@ -186,13 +207,29 @@ export function AppProvider({ children }) {
     }
   }, [handleError]);
 
-  const loadCommunities = useCallback(async () => {
+  const filterRecentMessages = useCallback((messages = []) => {
+    const now = Date.now();
+    return messages.filter((message) => {
+      const createdAt = new Date(message?.createdAt ?? message?.updatedAt ?? 0).getTime();
+      if (Number.isNaN(createdAt)) {
+        return true;
+      }
+      return now - createdAt <= CHAT_RETENTION_MS;
+    });
+  }, []);
+
+  const loadCommunities = useCallback(async (search) => {
     try {
-      const [discover, mine] = await Promise.all([api.listCommunities(), api.listMyCommunities()]);
+      const [discover, mine] = await Promise.all([
+        api.listCommunities(search),
+        api.listMyCommunities(),
+      ]);
       setCommunities(discover ?? []);
       setMyCommunities(mine ?? []);
+      return { discover: discover ?? [], mine: mine ?? [] };
     } catch (error) {
       handleError(error);
+      return { discover: [], mine: [] };
     }
   }, [handleError]);
 
@@ -227,6 +264,7 @@ export function AppProvider({ children }) {
           friendRequestsData,
           notificationsData,
           sharedSessionInvitesData,
+          communityInvitesData,
         ] = await Promise.all([
           withProfile ? api.getProfile() : Promise.resolve(null),
           api.listBadges(),
@@ -240,6 +278,7 @@ export function AppProvider({ children }) {
           api.listFriendRequests(),
           api.listNotifications(),
           api.listSharedSessionInvites(),
+          api.listCommunityInvites(),
         ]);
 
         if (profile) {
@@ -257,6 +296,7 @@ export function AppProvider({ children }) {
         setFriendRequests(friendRequestsData ?? { incoming: [], outgoing: [] });
         setNotifications(notificationsData ?? []);
         setSharedSessionInvites(sharedSessionInvitesData ?? []);
+        setCommunityInvites(communityInvitesData ?? []);
 
         await Promise.all([loadFeedPosts(), loadCommunities()]);
 
@@ -280,6 +320,38 @@ export function AppProvider({ children }) {
     () => notifications.filter((notification) => !notification.readAt).length,
     [notifications],
   );
+
+  const chatUnreadTotal = useMemo(() => {
+    const privateUnread = Object.values(chatUnread.private ?? {}).reduce((sum, count) => sum + count, 0);
+    const communityUnread = Object.values(chatUnread.community ?? {}).reduce((sum, count) => sum + count, 0);
+    return (chatUnread.general ?? 0) + privateUnread + communityUnread;
+  }, [chatUnread]);
+
+  const computeDailySuggestion = useCallback(() => {
+    const pool = (recommendations?.length ? recommendations : books) ?? [];
+    if (!pool.length) {
+      return null;
+    }
+
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    const matchedBook =
+      books.find((book) => book.id === pick.id || book.title === pick.title) ?? null;
+
+    const suggestion = {
+      id: matchedBook?.id ?? pick.id ?? null,
+      title: pick.title ?? matchedBook?.title ?? 'Nova leitura',
+      author: pick.author ?? matchedBook?.author ?? 'Autor desconhecido',
+      coverUrl: pick.coverUrl ?? matchedBook?.coverUrl ?? null,
+      reason:
+        pick.reason ??
+        (matchedBook?.genre
+          ? `Um toque de ${matchedBook.genre} para o seu momento.`
+          : 'Uma leitura especial para hoje.'),
+      quote: DAILY_QUOTES[Math.floor(Math.random() * DAILY_QUOTES.length)],
+    };
+
+    return suggestion;
+  }, [books, recommendations]);
 
   useEffect(() => {
     if (!token) {
@@ -322,33 +394,68 @@ export function AppProvider({ children }) {
 
     socket.on('chat:message', (message) => {
       setChatMessages((prev) => {
-        if (message.channelType === 'general') {
+        const sanitize = (list) => filterRecentMessages(list);
+        if (message.channelType === CHAT_CHANNEL.GENERAL) {
           return {
             ...prev,
-            general: [...prev.general, message],
+            general: sanitize([...prev.general, message]),
           };
         }
-        if (message.channelType === 'private') {
+        if (message.channelType === CHAT_CHANNEL.PRIVATE) {
           const key = message.senderId === currentUser.id ? message.recipientId : message.senderId;
           const previous = prev.private[key] ?? [];
           return {
             ...prev,
             private: {
               ...prev.private,
-              [key]: [...previous, message],
+              [key]: sanitize([...previous, message]),
             },
           };
         }
-        if (message.channelType === 'community') {
+        if (message.channelType === CHAT_CHANNEL.COMMUNITY) {
           const previous = prev.community[message.communityId] ?? [];
           return {
             ...prev,
             community: {
               ...prev.community,
-              [message.communityId]: [...previous, message],
+              [message.communityId]: sanitize([...previous, message]),
             },
           };
         }
+        return prev;
+      });
+
+      const isOwnMessage = message.senderId === currentUser.id;
+      if (isOwnMessage) {
+        return;
+      }
+
+      setChatUnread((prev) => {
+        if (message.channelType === CHAT_CHANNEL.GENERAL) {
+          return { ...prev, general: (prev.general ?? 0) + 1 };
+        }
+
+        if (message.channelType === CHAT_CHANNEL.PRIVATE) {
+          const otherId = message.senderId;
+          return {
+            ...prev,
+            private: {
+              ...prev.private,
+              [otherId]: (prev.private?.[otherId] ?? 0) + 1,
+            },
+          };
+        }
+
+        if (message.channelType === CHAT_CHANNEL.COMMUNITY && message.communityId) {
+          return {
+            ...prev,
+            community: {
+              ...prev.community,
+              [message.communityId]: (prev.community?.[message.communityId] ?? 0) + 1,
+            },
+          };
+        }
+
         return prev;
       });
     });
@@ -361,6 +468,43 @@ export function AppProvider({ children }) {
       socketRef.current = null;
     };
   }, [isAuthenticated, currentUser, disconnectSocket]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !books.length) {
+      return;
+    }
+
+    if (typeof window === 'undefined') {
+      return;
+    }
+
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const storedDate = localStorage.getItem('metaLeitura:lastSuggestionDate');
+    const storedSuggestion = localStorage.getItem('metaLeitura:lastSuggestion');
+
+    if (storedDate === todayKey && storedSuggestion) {
+      try {
+        const parsed = JSON.parse(storedSuggestion);
+        setDailySuggestion(parsed);
+        setShowDailySuggestion(false);
+        return;
+      } catch {
+        // ignora dados inválidos
+      }
+    }
+
+    const suggestion = computeDailySuggestion();
+    if (!suggestion) {
+      setDailySuggestion(null);
+      setShowDailySuggestion(false);
+      return;
+    }
+
+    setDailySuggestion(suggestion);
+    setShowDailySuggestion(true);
+    localStorage.setItem('metaLeitura:lastSuggestionDate', todayKey);
+    localStorage.setItem('metaLeitura:lastSuggestion', JSON.stringify(suggestion));
+  }, [isAuthenticated, books, computeDailySuggestion]);
 
   const signOut = useCallback(() => {
     resetSession();
@@ -401,6 +545,44 @@ export function AppProvider({ children }) {
       }
     },
     [persistAuth, loadDomainData, handleError],
+  );
+
+  const updateProfile = useCallback(
+    async (payload) => {
+      try {
+        setLoading(true);
+        const updatedUser = await api.updateProfile(payload);
+        persistUser(updatedUser);
+        setFeedback('Perfil atualizado com sucesso!');
+        return updatedUser;
+      } catch (error) {
+        handleError(error);
+        throw error;
+      } finally {
+        setLoading(false);
+      }
+    },
+    [handleError, persistUser],
+  );
+
+  const setUserRole = useCallback(
+    async (userId, role) => {
+      try {
+        setLoading(true);
+        const updatedUser = await api.setUserRole(userId, role);
+        if (userId === currentUser?.id) {
+          persistUser(updatedUser);
+        }
+        setFeedback('Cargo atualizado.');
+        return updatedUser;
+      } catch (error) {
+        handleError(error);
+        throw error;
+      } finally {
+        setLoading(false);
+      }
+    },
+    [currentUser?.id, handleError, persistUser],
   );
 
   const changeMood = useCallback(
@@ -514,7 +696,10 @@ export function AppProvider({ children }) {
     async (payload) => {
       try {
         setLoading(true);
-        await api.createReadingSession(payload);
+        const response = await api.createReadingSession(payload);
+        if (response?.session) {
+          setSessions((prev) => [response.session, ...prev]);
+        }
         await loadDomainData({ withProfile: false }, token);
         setFeedback('Sessão de leitura registrada!');
       } catch (error) {
@@ -732,6 +917,19 @@ export function AppProvider({ children }) {
     [handleError],
   );
 
+  const getPost = useCallback(
+    async (postId) => {
+      try {
+        const post = await api.getPost(postId);
+        return post ?? null;
+      } catch (error) {
+        handleError(error);
+        return null;
+      }
+    },
+    [handleError],
+  );
+
   const createPost = useCallback(
     async (payload) => {
       try {
@@ -788,15 +986,48 @@ export function AppProvider({ children }) {
     [listPosts, handleError],
   );
 
+  const deletePost = useCallback(
+    async (postId, { scope = 'friends', communityId } = {}) => {
+      try {
+        await api.deletePost(postId);
+        await listPosts({ scope, communityId });
+        setFeedback('Publicação removida.');
+      } catch (error) {
+        handleError(error);
+        throw error;
+      }
+    },
+    [listPosts, handleError],
+  );
+
+  const refreshCommunityMembers = useCallback(
+     async (communityId) => {
+       try {
+         const members = await api.listCommunityMembers(communityId);
+         setCommunityMembers((prev) => ({
+           ...prev,
+           [communityId]: members ?? [],
+         }));
+         return members ?? [];
+       } catch (error) {
+         handleError(error);
+         return [];
+       }
+     },
+     [handleError],
+   );
+
   const createCommunity = useCallback(
     async (payload) => {
       try {
         setLoading(true);
-        await api.createCommunity(payload);
+        const response = await api.createCommunity(payload);
         await loadCommunities();
-        setFeedback('Comunidade criada!');
+        setFeedback('Comunidade criada com sucesso!');
+        return response;
       } catch (error) {
         handleError(error);
+        throw error;
       } finally {
         setLoading(false);
       }
@@ -808,16 +1039,17 @@ export function AppProvider({ children }) {
     async (communityId) => {
       try {
         setLoading(true);
-        await api.joinCommunity(communityId);
-        await loadCommunities();
-        setFeedback('Entrada na comunidade realizada!');
+        const membership = await api.joinCommunity(communityId);
+        await Promise.all([loadCommunities(), refreshCommunityMembers(communityId)]);
+        return membership;
       } catch (error) {
         handleError(error);
+        throw error;
       } finally {
         setLoading(false);
       }
     },
-    [loadCommunities, handleError],
+    [loadCommunities, refreshCommunityMembers, handleError],
   );
 
   const leaveCommunity = useCallback(
@@ -825,48 +1057,129 @@ export function AppProvider({ children }) {
       try {
         setLoading(true);
         await api.leaveCommunity(communityId);
-        await loadCommunities();
-        setFeedback('Você saiu da comunidade.');
+        await Promise.all([loadCommunities(), refreshCommunityMembers(communityId)]);
       } catch (error) {
         handleError(error);
+        throw error;
       } finally {
         setLoading(false);
       }
     },
-    [loadCommunities, handleError],
+    [loadCommunities, refreshCommunityMembers, handleError],
   );
 
-  const refreshCommunityMembers = useCallback(
-    async (communityId) => {
+  const updateCommunity = useCallback(
+    async (communityId, payload) => {
       try {
-        const members = await api.listCommunityMembers(communityId);
-        setCommunityMembers((prev) => ({
-          ...prev,
-          [communityId]: members ?? [],
-        }));
-        return members ?? [];
+        setLoading(true);
+        const updated = await api.updateCommunity(communityId, payload);
+        await Promise.all([loadCommunities(), refreshCommunityMembers(communityId)]);
+        setFeedback('Comunidade atualizada!');
+        return updated;
       } catch (error) {
         handleError(error);
-        return [];
+        throw error;
+      } finally {
+        setLoading(false);
       }
     },
-    [handleError],
+    [loadCommunities, refreshCommunityMembers, handleError],
+  );
+
+  const removeCommunityMember = useCallback(
+    async (communityId, memberId) => {
+      try {
+        setLoading(true);
+        await api.removeCommunityMember(communityId, memberId);
+        await refreshCommunityMembers(communityId);
+        setFeedback('Membro removido da comunidade.');
+      } catch (error) {
+        handleError(error);
+        throw error;
+      } finally {
+        setLoading(false);
+      }
+    },
+    [refreshCommunityMembers, handleError],
+  );
+
+  const updateCommunityMemberRole = useCallback(
+    async (communityId, memberId, role) => {
+      try {
+        setLoading(true);
+        const membership = await api.updateCommunityMemberRole(communityId, memberId, role);
+        await refreshCommunityMembers(communityId);
+        setFeedback('Permissões atualizadas.');
+        return membership;
+      } catch (error) {
+        handleError(error);
+        throw error;
+      } finally {
+        setLoading(false);
+      }
+    },
+    [refreshCommunityMembers, handleError],
+  );
+
+  const refreshCommunityInvites = useCallback(async () => {
+    try {
+      const invites = await api.listCommunityInvites();
+      setCommunityInvites(invites ?? []);
+      return invites ?? [];
+    } catch (error) {
+      handleError(error);
+      return [];
+    }
+  }, [handleError]);
+
+  const createCommunityInvite = useCallback(
+    async (communityId, inviteeId) => {
+      try {
+        setLoading(true);
+        await api.createCommunityInvite(communityId, { inviteeId });
+        await refreshCommunityInvites();
+        setFeedback('Convite enviado com sucesso!');
+      } catch (error) {
+        handleError(error);
+        throw error;
+      } finally {
+        setLoading(false);
+      }
+    },
+    [handleError, refreshCommunityInvites],
+  );
+
+  const respondCommunityInvite = useCallback(
+    async (inviteId, action) => {
+      try {
+        setLoading(true);
+        await api.respondCommunityInvite(inviteId, action);
+        await Promise.all([refreshCommunityInvites(), loadDomainData({ withProfile: false }, token)]);
+      } catch (error) {
+        handleError(error);
+        throw error;
+      } finally {
+        setLoading(false);
+      }
+    },
+    [handleError, refreshCommunityInvites, loadDomainData, token],
   );
 
   const loadChatHistory = useCallback(
     async (type = 'general', targetId = null) => {
       try {
         const messages = await api.listMessages(type, targetId);
+        const filtered = filterRecentMessages(messages);
         setChatMessages((prev) => {
           if (type === 'general') {
-            return { ...prev, general: messages ?? [] };
+            return { ...prev, general: filtered };
           }
           if (type === 'private') {
             return {
               ...prev,
               private: {
                 ...prev.private,
-                [targetId]: messages ?? [],
+                [targetId]: filtered,
               },
             };
           }
@@ -875,19 +1188,19 @@ export function AppProvider({ children }) {
               ...prev,
               community: {
                 ...prev.community,
-                [targetId]: messages ?? [],
+                [targetId]: filtered,
               },
             };
           }
           return prev;
         });
-        return messages ?? [];
+        return filtered;
       } catch (error) {
         handleError(error);
         return [];
       }
     },
-    [handleError],
+    [handleError, filterRecentMessages],
   );
 
   const joinPrivateChat = useCallback((friendId) => {
@@ -932,6 +1245,40 @@ export function AppProvider({ children }) {
     [],
   );
 
+  const markChatAsRead = useCallback(({ channelType, targetId } = {}) => {
+    setChatUnread((prev) => {
+      if (channelType === CHAT_CHANNEL.GENERAL) {
+        return { ...prev, general: 0 };
+      }
+
+      if (channelType === CHAT_CHANNEL.PRIVATE && targetId) {
+        const nextPrivate = { ...prev.private };
+        delete nextPrivate[targetId];
+        return { ...prev, private: nextPrivate };
+      }
+
+      if (channelType === CHAT_CHANNEL.COMMUNITY && targetId) {
+        const nextCommunity = { ...prev.community };
+        delete nextCommunity[targetId];
+        return { ...prev, community: nextCommunity };
+      }
+
+      return prev;
+    });
+  }, []);
+
+  const dismissDailySuggestion = useCallback(() => {
+    setShowDailySuggestion(false);
+  }, []);
+
+  const searchCommunities = useCallback(
+    async (term) => {
+      const result = await loadCommunities(term);
+      return result.discover;
+    },
+    [loadCommunities],
+  );
+
   const value = useMemo(
     () => ({
       isAuthenticated,
@@ -955,10 +1302,13 @@ export function AppProvider({ children }) {
       communities,
       myCommunities,
       communityMembers,
+      communityInvites,
       posts,
       communityPosts,
       chatMessages,
       socketConnected,
+      chatUnread,
+      chatUnreadTotal,
       moodFilter,
       feedback,
       loading,
@@ -966,6 +1316,8 @@ export function AppProvider({ children }) {
       setFeedback,
       registerUser,
       signIn,
+      updateProfile,
+      setUserRole,
       signOut,
       createBook,
       updateBook,
@@ -992,16 +1344,29 @@ export function AppProvider({ children }) {
       togglePostLike,
       addPostComment,
       removePostComment,
+      getPost,
+      deletePost,
       createCommunity,
       joinCommunity,
       leaveCommunity,
+      updateCommunity,
       refreshCommunityMembers,
+      removeCommunityMember,
+      updateCommunityMemberRole,
+      createCommunityInvite,
+      respondCommunityInvite,
+      refreshCommunityInvites,
+      searchCommunities,
+      dailySuggestion,
+      showDailySuggestion,
+      dismissDailySuggestion,
       loadChatHistory,
       joinPrivateChat,
       leavePrivateChat,
       joinCommunityChat,
       leaveCommunityChat,
       sendRealtimeMessage,
+      markChatAsRead,
       refreshUserData: () => loadDomainData({ withProfile: true }, token),
     }),
     [
@@ -1025,15 +1390,20 @@ export function AppProvider({ children }) {
       communities,
       myCommunities,
       communityMembers,
+      communityInvites,
       posts,
       communityPosts,
       chatMessages,
       socketConnected,
+      chatUnread,
+      chatUnreadTotal,
       moodFilter,
       feedback,
       loading,
       registerUser,
       signIn,
+      updateProfile,
+      setUserRole,
       signOut,
       createBook,
       updateBook,
@@ -1060,16 +1430,29 @@ export function AppProvider({ children }) {
       togglePostLike,
       addPostComment,
       removePostComment,
+      getPost,
+      deletePost,
       createCommunity,
       joinCommunity,
       leaveCommunity,
+      updateCommunity,
       refreshCommunityMembers,
+      removeCommunityMember,
+      updateCommunityMemberRole,
+      createCommunityInvite,
+      respondCommunityInvite,
+      refreshCommunityInvites,
+      searchCommunities,
+      dailySuggestion,
+      showDailySuggestion,
+      dismissDailySuggestion,
       loadChatHistory,
       joinPrivateChat,
       leavePrivateChat,
       joinCommunityChat,
       leaveCommunityChat,
       sendRealtimeMessage,
+      markChatAsRead,
       loadDomainData,
       setFeedback,
     ],

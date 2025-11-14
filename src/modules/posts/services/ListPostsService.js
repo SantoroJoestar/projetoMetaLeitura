@@ -1,5 +1,6 @@
 import { AppError } from '../../../core/errors/AppError.js';
 import { PostVisibility } from '../domain/Post.js';
+import { CommunityVisibility } from '../../communities/domain/Community.js';
 
 export class ListPostsService {
   constructor(
@@ -44,8 +45,9 @@ export class ListPostsService {
         }
 
         const isMember = await this.communityMembersRepository.isMember(communityId, userId);
+        const isPublicCommunity = community.visibility === CommunityVisibility.PUBLIC;
 
-        if (!isMember) {
+        if (!isMember && !isPublicCommunity) {
           throw new AppError('Apenas membros podem visualizar este conteúdo.', { statusCode: 403 });
         }
 

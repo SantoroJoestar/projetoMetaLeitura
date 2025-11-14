@@ -1,6 +1,6 @@
 import { AppError } from '../../../core/errors/AppError.js';
-import { BookStatus } from '../../books/domain/Book.js';
-import { GoalType } from '../../goals/domain/Goal.js';
+import { Book, BookStatus } from '../../books/domain/Book.js';
+import { Goal, GoalType } from '../../goals/domain/Goal.js';
 import { ReadingSession } from '../domain/ReadingSession.js';
 
 const goalProgressStrategies = {
@@ -35,38 +35,86 @@ export class CreateReadingSessionService {
     endedAt,
     pageAfterSession,
   }) {
+    console.log('[CreateReadingSessionService] payload recebido:', {
+      userId,
+      bookId,
+      durationMinutes,
+      pagesRead,
+      mood,
+      pageAfterSession,
+      startedAt,
+      endedAt,
+    });
+
     const user = await this.usersRepository.findById(userId);
+    console.log('[CreateReadingSessionService] usuário localizado?', Boolean(user));
 
     if (!user) {
       throw new AppError('Usuário não encontrado.', { statusCode: 404 });
     }
 
-    const book = await this.booksRepository.findById(bookId);
+    const bookData = await this.booksRepository.findById(bookId);
+    console.log('[CreateReadingSessionService] livro localizado?', Boolean(bookData));
 
-    if (!book || book.userId !== userId) {
+    if (!bookData || bookData.userId !== userId) {
       throw new AppError('Livro não encontrado para o usuário informado.', { statusCode: 404 });
     }
 
+    const book = new Book(bookData);
+
+    const durationValue = Number(durationMinutes);
+    const pagesValue = Number(pagesRead);
+    const targetPageValue =
+      pageAfterSession != null && pageAfterSession !== ''
+        ? Number(pageAfterSession)
+        : book.currentPage + pagesValue;
+
+    if (!Number.isFinite(durationValue) || durationValue <= 0) {
+      throw new AppError('Duração da sessão deve ser maior que zero.', { statusCode: 422 });
+    }
+
+    if (!Number.isFinite(pagesValue) || pagesValue < 0) {
+      throw new AppError('Quantidade de páginas lidas é inválida.', { statusCode: 422 });
+    }
+
+    if (!Number.isFinite(targetPageValue) || targetPageValue < 0) {
+      throw new AppError('Página final informada é inválida.', { statusCode: 422 });
+    }
+
     const previousStatus = book.status;
-    const targetPage = pageAfterSession ?? book.currentPage + pagesRead;
+    const targetPage = targetPageValue;
 
     book.updateProgress(targetPage);
 
     const session = new ReadingSession({
       userId,
       bookId,
-      durationMinutes,
-      pagesRead,
+      durationMinutes: durationValue,
+      pagesRead: pagesValue,
+      pageAfterSession: targetPage,
       mood,
       notes,
       startedAt,
       endedAt,
     });
 
-    const createdSession = await this.readingSessionsRepository.create(session);
-    await this.booksRepository.update(bookId, book);
+    console.log('[CreateReadingSessionService] sessão instanciada:', {
+      id: session.id,
+      pagesRead: session.pagesRead,
+      durationMinutes: session.durationMinutes,
+    });
 
-    await this.#updateGoals(userId, {
+    const createdSession = await this.readingSessionsRepository.create(session);
+    console.log('[CreateReadingSessionService] sessão persistida:', createdSession?.id ?? session.id);
+
+    const updatedBook = await this.booksRepository.update(bookId, book);
+    console.log('[CreateReadingSessionService] livro atualizado:', {
+      bookId: updatedBook?.id ?? book.id,
+      currentPage: updatedBook?.currentPage ?? book.currentPage,
+      status: updatedBook?.status ?? book.status,
+    });
+
+    const goalsProgress = await this.#updateGoals(userId, {
       durationMinutes,
       pagesRead,
       bookCompleted: previousStatus !== BookStatus.COMPLETED && book.status === BookStatus.COMPLETED,
@@ -76,12 +124,20 @@ export class CreateReadingSessionService {
       await this.evaluateBadgesService.execute(userId);
     }
 
-    return createdSession;
+    return {
+      session: createdSession,
+      book: updatedBook,
+      goalsUpdated: goalsProgress,
+    };
   }
 
   async #updateGoals(userId, payload) {
     const { bookCompleted } = payload;
-    const activeGoals = await this.goalsRepository.findActiveByUser(userId);
+    const activeGoalsData = await this.goalsRepository.findActiveByUser(userId);
+    console.log('[CreateReadingSessionService] metas ativas carregadas:', activeGoalsData.length);
+
+    const activeGoals = activeGoalsData.map((goal) => new Goal(goal));
+    const updatedGoals = [];
 
     for (const goal of activeGoals) {
       const strategy = goalProgressStrategies[goal.type];
@@ -99,8 +155,11 @@ export class CreateReadingSessionService {
       if (progress > 0) {
         goal.registerProgress(progress);
         await this.goalsRepository.update(goal.id, goal);
+        updatedGoals.push({ goalId: goal.id, progress });
       }
     }
+
+    return updatedGoals;
   }
 }
 

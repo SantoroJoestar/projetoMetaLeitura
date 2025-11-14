@@ -3,7 +3,7 @@ import { useApp } from '../contexts/AppContext.jsx';
 import { readingMoodOptions } from '../constants/options.js';
 
 export function MoodPage() {
-  const { currentUser, recommendations, moodFilter, changeMood, isInitializing } = useApp();
+  const { currentUser, recommendations, moodFilter, changeMood, isInitializing, books } = useApp();
 
   if (isInitializing) {
     return null;
@@ -11,11 +11,12 @@ export function MoodPage() {
 
   if (!currentUser) {
     return (
-      <section className="page">
-        <header className="page__header">
-          <h1>Como está se sentindo?</h1>
-        </header>
-        <p>Carregando informações do leitor...</p>
+      <section className="home-dashboard mood-dashboard">
+        <div className="home-dashboard__main">
+          <section className="home-card">
+            <h2>Carregando informações...</h2>
+          </section>
+        </div>
       </section>
     );
   }
@@ -25,102 +26,152 @@ export function MoodPage() {
   };
 
   const selectedMood = readingMoodOptions.find((option) => option.value === moodFilter);
+  const fallbackRecommendations = useMemo(() => {
+    if (!books.length) return [];
+
+    const sortedByPages = [...books].sort((a, b) => (b.totalPages ?? 0) - (a.totalPages ?? 0));
+    const sortedByProgress = [...books]
+      .filter((book) => book.totalPages > 0)
+      .sort((a, b) => (b.currentPage ?? 0) / b.totalPages - (a.currentPage ?? 0) / a.totalPages);
+    const shortReads = [...books]
+      .filter((book) => (book.totalPages ?? 0) <= 220)
+      .sort((a, b) => (a.totalPages ?? 0) - (b.totalPages ?? 0));
+    const highRated = [...books]
+      .filter((book) => (book.averageRating ?? 0) >= 4)
+      .sort((a, b) => (b.averageRating ?? 0) - (a.averageRating ?? 0));
+
+    const pick = (list) => list.slice(0, 3).map((book) => ({
+      id: book.id,
+      title: book.title,
+      author: book.author,
+      coverUrl: book.coverUrl,
+      reason: `Uma ótima pedida de ${book.genre ?? 'literatura'} com ${book.totalPages ?? 0} páginas.`,
+    }));
+
+    switch (moodFilter) {
+      case 'energizado':
+        return pick(sortedByPages);
+      case 'focado':
+        return pick(sortedByProgress);
+      case 'cansado':
+        return pick(shortReads.length ? shortReads : books);
+      case 'distraído':
+        return pick(highRated.length ? highRated : books);
+      case 'relaxado':
+      default: {
+        const calmingGenres = books.filter((book) =>
+          ['romance', 'fantasia', 'ficção'].includes((book.genre ?? '').toLowerCase()),
+        );
+        return pick(calmingGenres.length ? calmingGenres : books);
+      }
+    }
+  }, [books, moodFilter]);
+
+  const effectiveRecommendations = useMemo(() => {
+    if (recommendations.length) {
+      return recommendations.map((item) => ({
+        ...item,
+        coverUrl: item.coverUrl ?? books.find((book) => book.title === item.title)?.coverUrl ?? null,
+      }));
+    }
+    return fallbackRecommendations;
+  }, [recommendations, fallbackRecommendations, books]);
+
   const moodStats = useMemo(
     () => ({
-      totalRecommendations: recommendations.length,
+      totalRecommendations: effectiveRecommendations.length,
       currentMood: selectedMood?.label ?? '—',
-      curatedCount: recommendations.filter((item) => item.source === 'curadoria').length,
+      curatedCount: effectiveRecommendations.filter((item) => item.source === 'curadoria').length,
     }),
-    [recommendations, selectedMood],
+    [effectiveRecommendations, selectedMood],
   );
 
   return (
-    <section className="page">
-      <section className="page-hero page-hero--soft">
-        <div className="page-hero__meta">
-          <span className="chip">Recomendações</span>
-          <h1 className="page-hero__title">Como está se sentindo?</h1>
-          <p className="page-hero__subtitle">
-            Ajuste seu humor atual e receba indicações automáticas baseadas no que você mais gosta de ler.
-          </p>
-
-          <div className="metric-grid">
-            <div className="metric-card">
-              <span>Humor selecionado</span>
+    <section className="home-dashboard mood-dashboard">
+      <div className="home-dashboard__main">
+        <section className="home-card home-card--hero">
+          <header className="home-card__header">
+            <div>
+              <h2>Como está se sentindo?</h2>
+              <p>Ajuste seu humor atual e receba indicações automáticas baseadas no que você mais gosta de ler.</p>
+            </div>
+          </header>
+          <div className="home-subjects">
+            <div className="home-subject">
               <strong>{moodStats.currentMood}</strong>
-              <small>Personalize suas sugestões</small>
+              <span>Humor selecionado</span>
             </div>
-            <div className="metric-card">
-              <span>Recomendações disponíveis</span>
+            <div className="home-subject">
               <strong>{moodStats.totalRecommendations}</strong>
-              <small>Baseadas em seu histórico</small>
+              <span>Recomendações disponíveis</span>
             </div>
-            <div className="metric-card">
-              <span>Curadoria da plataforma</span>
+            <div className="home-subject">
               <strong>{moodStats.curatedCount}</strong>
-              <small>Selecionadas especialmente para você</small>
+              <span>Curadoria da plataforma</span>
             </div>
           </div>
-        </div>
+        </section>
 
-        <div className="page-hero__figure" aria-hidden="true" />
-      </section>
-
-      <article className="card">
-        <div className="card__header">
-          <div>
-            <span className="subheading">Selecione seu humor</span>
-            <h2>Refine as indicações</h2>
+        <section className="home-card">
+          <header className="home-card__header">
+            <div>
+              <h3>Selecione seu humor</h3>
+              <small>Refine as indicações conforme seu estado atual</small>
+            </div>
+          </header>
+          <div className="mood-toolbar">
+            <label htmlFor="mood-select">
+              Humor atual
+              <select id="mood-select" value={moodFilter} onChange={handleChange}>
+                <option value="">Selecione</option>
+                {readingMoodOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button type="button" className="ghost-button" onClick={() => changeMood('')}>
+              Limpar seleção
+            </button>
           </div>
-        </div>
+        </section>
 
-        <div className="mood-toolbar">
-          <label htmlFor="mood-select">
-            Humor atual
-            <select id="mood-select" value={moodFilter} onChange={handleChange}>
-              <option value="">Selecione</option>
-              {readingMoodOptions.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button type="button" className="ghost-button" onClick={() => changeMood('')}>
-            Limpar seleção
-          </button>
-        </div>
-      </article>
+        <section className="home-card">
+          <header className="home-card__header">
+            <div>
+              <h3>Sugestões para agora</h3>
+              <small>Leituras recomendadas para o humor atual</small>
+            </div>
+          </header>
 
-      <article className="card">
-        <div className="card__header">
-          <div>
-            <span className="subheading">Sugestões para agora</span>
-            <h2>Leituras recomendadas</h2>
-          </div>
-        </div>
-
-        <ul className="list recommendations">
-          {recommendations.length === 0 ? (
-            <li className="list__item">
-              Nenhuma recomendação no momento. Ajuste o humor para descobrir novos livros.
-            </li>
-          ) : (
-            recommendations.map((item, index) => (
-              <li key={`${item.title}-${index}`} className="list__item">
-                <div>
-                  <strong>{item.title}</strong>
-                  <span>{item.author}</span>
-                </div>
-                <small>{item.reason}</small>
-                <span className="tag">
-                  {item.source === 'curadoria' ? 'Curadoria Meta de Leitura' : 'Sua biblioteca'}
-                </span>
+          <ul className="list recommendations">
+            {effectiveRecommendations.length === 0 ? (
+              <li className="list__item">
+                Nenhuma recomendação no momento. Ajuste o humor para descobrir novos livros.
               </li>
-            ))
-          )}
-        </ul>
-      </article>
+            ) : (
+              effectiveRecommendations.map((item, index) => (
+                <li key={`${item.title}-${index}`} className="list__item mood-recommendation">
+                  {item.coverUrl ? (
+                    <img src={item.coverUrl} alt={`Capa de ${item.title}`} />
+                  ) : (
+                    <div className="mood-recommendation__placeholder">📘</div>
+                  )}
+                  <div className="mood-recommendation__info">
+                    <strong>{item.title}</strong>
+                    <span>{item.author}</span>
+                    <small>{item.reason}</small>
+                  </div>
+                  <span className="tag">
+                    {item.source === 'curadoria' ? 'Curadoria Meta de Leitura' : 'Sua biblioteca'}
+                  </span>
+                </li>
+              ))
+            )}
+          </ul>
+        </section>
+      </div>
     </section>
   );
 }
